@@ -1863,7 +1863,7 @@ function bindEvents() {
   }
   function dragMove(x, y) {
     DG.x = x; DG.y = y;
-    DG.ghost.style.transform = 'translate(' + (x - DG.ox) + 'px,' + (y - DG.oy) + 'px) rotate(2deg)';
+    DG.ghost.style.transform = 'translate(' + (x - DG.ox) + 'px,' + (y - DG.oy) + 'px)';
     dragPlace(x, y);
   }
   function dragScroll() {
