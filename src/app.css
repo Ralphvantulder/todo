@@ -355,3 +355,7 @@ body[data-view=taken] .main,body[data-view=notities] .main{padding-bottom:0}
 .tcard--placeholder>*{visibility:hidden}
 body.dragging,body.dragging *{cursor:grabbing!important}
 body.dragging .tcard:hover{box-shadow:none}
+
+/* ---------- nieuwe taak: invoerkaart die sluit ---------- */
+.tcard--closing{pointer-events:none}
+.tcard--closing .tcard__input{caret-color:transparent}

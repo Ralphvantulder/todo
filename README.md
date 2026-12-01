@@ -18,7 +18,7 @@ Vormgeving: het Moneybird-template van het CRM voor de schil (bovenbalk, zijbalk
 
 ## Bediening
 
-- **Taak toevoegen:** klik op *Taak toevoegen* boven een lijst, typ en druk op Enter. Het invoerveld blijft open voor de volgende taak; Esc sluit het.
+- **Taak toevoegen:** klik op *Taak toevoegen* boven een lijst, typ en druk op Enter. Het invoerveld blijft open voor de volgende taak. Klik je naast de invoerkaart, dan sluit hij en wordt wat je getypt hebt een taak, die kort daarna in de lijst verschijnt. Esc of *Sluiten* sluit zonder op te slaan. De taak staat direct op het bord en wordt op de achtergrond opgeslagen; staat er een labelfilter aan, dan krijgt de nieuwe taak dat label.
 - **Taak openen:** klik op de kaart. Rechts schuift een paneel open met lijst, labels, einddatum, de checklist en de notities. Ctrl+Enter slaat op.
 - **Checklist met sub to do's:** Enter voegt een item toe, Tab maakt van een item een sub to do onder het item erboven, Shift+Tab zet het terug (of gebruik het pijltje achter het item).
 - **Afvinken:** klik op het rondje. De taak verhuist naar *Voltooide taken*; daar zet je hem met hetzelfde rondje terug.

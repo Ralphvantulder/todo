@@ -761,6 +761,10 @@ body[data-view=taken] .main,body[data-view=notities] .main{padding-bottom:0}
 body.dragging,body.dragging *{cursor:grabbing!important}
 body.dragging .tcard:hover{box-shadow:none}
 
+/* ---------- nieuwe taak: invoerkaart die sluit ---------- */
+.tcard--closing{pointer-events:none}
+.tcard--closing .tcard__input{caret-color:transparent}
+
 /* ============================================================
    12. RESPONSIVE (Moneybird breekt bij 1100, 960, 768, 480) — achteraan, anders winnen de gewone regels
    ============================================================ */
@@ -1013,7 +1017,7 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
    ============================================================ */
 var TABLES = ['lists', 'labels', 'tasks', 'projects', 'notes', 'deadlines'];
 var Store = {
-  sb: null, user: null,
+  sb: null, user: null, pending: {},
   init: function () {
     if (DEMO) return;
     var url = CFG_URL, key = CFG_KEY;
@@ -1056,12 +1060,16 @@ var Store = {
     if (DEMO) { var self = this; return Promise.all(rows.map(function (r) { return self.insert(t, r); })); }
     var r = await this.sb.from(t).insert(rows).select(); if (r.error) throw r.error; return r.data;
   },
+  /* een taak die net is toegevoegd staat al op het bord terwijl hij nog wordt opgeslagen: wijzigen of verwijderen wacht daarop */
+  settled: async function (id) { if (this.pending[id]) { try { await this.pending[id]; } catch (e) {} } },
   update: async function (t, id, patch) {
+    await this.settled(id);
     patch = Object.assign({}, patch, { updated_at: new Date().toISOString() });
     if (DEMO) { var row = Demo.data[t].find(function (x) { return x.id === id; }); Object.assign(row, patch); return JSON.parse(JSON.stringify(row)); }
     var r = await this.sb.from(t).update(patch).eq('id', id).select().single(); if (r.error) throw r.error; return r.data;
   },
   remove: async function (t, id) {
+    await this.settled(id);
     if (DEMO) {
       Demo.data[t] = Demo.data[t].filter(function (x) { return x.id !== id; });
       if (t === 'lists') Demo.data.tasks = Demo.data.tasks.filter(function (x) { return x.list_id !== id; });
@@ -1184,6 +1192,70 @@ function render(keepFocus) {
   if (f) { f.focus(); try { f.setSelectionRange(keep.sel[0], keep.sel[1]); } catch (e) {} if (keep.top) f.scrollTop = keep.top; }
   else if (!nt) { var af = $('[data-autofocus]', main); if (af) af.focus(); }
   rendering = false;
+  fxRun();
+}
+
+/* ---------- animaties ----------
+   Web Animations API (zit in elke browser, geen bibliotheek nodig). Het scherm wordt bij elke wijziging opnieuw
+   opgebouwd; daarom staat hier wat er moet bewegen en sinds wanneer, en pakt fxRun() dat na elke opbouw weer op
+   waar het was. Soorten:
+   - open:  de invoerkaart voor een nieuwe taak schuift open
+   - ghost: de invoerkaart sluit (een kopie vervaagt; zonder nieuwe taak schuift de lijst dicht)
+   - enter: een nieuwe taak verschijnt, na een korte vertraging, met een gekleurde rand die wegvloeit */
+var FXT = { open: 200, close: 180, move: 260, delay: 200, enter: 300, glow: 1100 };
+var FX_OUT = 'cubic-bezier(.2,0,0,1)', FX_RING = '91,95,199';
+var FX = [];
+function fx(f) {
+  f.t0 = performance.now();
+  f.life = f.kind === 'enter' ? (f.delay || 0) + FXT.glow : f.kind === 'ghost' ? FXT.close + 60 : FXT.open;
+  FX.push(f); return f;
+}
+function fxPlay(el, frames, opts, elapsed) {
+  var a = el.animate(frames, opts);
+  if (elapsed > 0) { try { a.currentTime = elapsed; } catch (e) {} }
+  return a;
+}
+function fxCol(lid) { return $all('#board .col[data-list]').filter(function (c) { return c.dataset.list === lid; })[0] || null; }
+function fxCard(id) { return $all('#board .tcard[data-tid]').filter(function (c) { return c.dataset.tid === id; })[0] || null; }
+function fxRun() {
+  var now = performance.now();
+  FX = FX.filter(function (f) { return now - f.t0 < f.life; });
+  if (!FX.length || !$('#board') || !document.body.animate) { $all('.tcard--closing').forEach(function (g) { g.remove(); }); return; }
+  var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  FX.forEach(function (f) {
+    if (f.el && f.el.isConnected) return; /* loopt al in dit scherm */
+    var el, col, body, gap, h, d, elapsed = now - f.t0;
+    if (f.kind === 'ghost') {
+      col = fxCol(f.lid); body = col && $('.col__body', col); if (!body) return;
+      gap = parseFloat(getComputedStyle(body).rowGap) || 0; d = -(f.h + gap);
+      var first = body.firstElementChild, card = f.tid ? fxCard(f.tid) : null;
+      /* de kopie neemt zelf geen ruimte in als de nieuwe taak (of een nieuwe invoerkaart) op zijn plek komt */
+      var over = !!(card && card.parentNode === body) || !!(first && first.classList.contains('tcard--new'));
+      body.insertAdjacentHTML('afterbegin', f.html); el = f.el = body.firstElementChild;
+      if (over || calm) el.style.marginBottom = d + 'px';
+      fxPlay(el, over || calm ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, marginBottom: '0px' }, { opacity: 0, marginBottom: d + 'px' }],
+        { duration: FXT.close, easing: over || calm ? 'ease-out' : FX_OUT, fill: 'forwards' }, elapsed).onfinish = function () { el.remove(); };
+      return;
+    }
+    if (f.kind === 'open') {
+      col = S.adding === f.lid ? fxCol(f.lid) : null; el = col && $('.tcard--new', col); if (!el) return;
+      f.el = el; gap = parseFloat(getComputedStyle(el.parentNode).rowGap) || 0; h = el.offsetHeight;
+      if (!calm) fxPlay(el, [{ marginBottom: -(h + gap) + 'px' }, { marginBottom: '0px' }], { duration: FXT.open, easing: FX_OUT }, elapsed);
+      fxPlay(el, calm ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: FXT.open, easing: FX_OUT }, elapsed);
+      return;
+    }
+    el = fxCard(f.id); if (!el) return;
+    f.el = el; gap = parseFloat(getComputedStyle(el.parentNode).rowGap) || 0; h = el.offsetHeight; d = f.delay || 0;
+    /* ruimte: begint zo hoog als de invoerkaart was (f.from) of op nul, en schuift naar de hoogte van de kaart */
+    if (!calm) fxPlay(el, [{ marginBottom: (f.from != null ? f.from - h : -(h + gap)) + 'px' }, { marginBottom: '0px' }], { duration: FXT.move, easing: FX_OUT }, elapsed);
+    fxPlay(el, calm ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: (f.from != null ? 'translateY(8px)' : 'translateY(-6px)') + ' scale(.98)' }, { opacity: 1, transform: 'none' }],
+      { duration: FXT.enter, delay: d, easing: FX_OUT, fill: 'backwards' }, elapsed);
+    var cs = getComputedStyle(el), sh = '0 1px 2px rgba(0,0,0,.08),0 2px 4px rgba(0,0,0,.05)';
+    fxPlay(el, [{ borderColor: 'rgb(' + FX_RING + ')', boxShadow: '0 0 0 1px rgba(' + FX_RING + ',1),0 0 0 4px rgba(' + FX_RING + ',.22),' + sh, offset: 0 },
+      { borderColor: 'rgb(' + FX_RING + ')', boxShadow: '0 0 0 1px rgba(' + FX_RING + ',1),0 0 0 4px rgba(' + FX_RING + ',.22),' + sh, offset: .3 },
+      { borderColor: cs.borderTopColor, boxShadow: '0 0 0 1px rgba(' + FX_RING + ',0),0 0 0 4px rgba(' + FX_RING + ',0),' + sh, offset: 1 }],
+      { duration: FXT.glow, delay: d, easing: 'ease-out', fill: 'backwards' }, elapsed);
+  });
 }
 
 /* ---------- gedeelde bouwstenen ---------- */
@@ -1245,13 +1317,13 @@ function colHtml(l, i) {
     (done.length ? '<button class="col__done" type="button" data-act="toggle-done" data-id="' + esc(l.id) + '" aria-expanded="' + isOpen + '">' + icon(isOpen ? 'chevron-down' : 'chevron-right') + '<span>Voltooide taken</span><span class="col__done-n">' + done.length + '</span></button>' + (isOpen ? done.map(cardHtml).join('') : '') : '') +
     '</div></div>';
 }
+function boardCount() { return (S.q || S.labelFilter ? 'Gefilterd · ' : '') + plural(S.tasks.filter(function (t) { return !t.done; }).length, 'open taak', 'open taken'); }
 function vTaken() {
   var filter = S.labels.length ? '<div class="board-bar__filter" role="group" aria-label="Filter op label"><button class="fpill' + (!S.labelFilter ? ' fpill--on' : '') + '" type="button" data-act="label-filter" data-id="">Alles</button>' +
     S.labels.map(function (l) { return '<button class="fpill lc-' + esc(l.color) + (S.labelFilter === l.id ? ' fpill--on' : '') + '" type="button" data-act="label-filter" data-id="' + esc(l.id) + '">' + esc(l.name) + '</button>'; }).join('') + '</div>' : '';
-  var totalOpen = S.tasks.filter(function (t) { return !t.done; }).length;
   return '<section class="board-page"><div class="board-bar"><h1 class="board-bar__title">To do\'s</h1>' + filter +
     '<span class="board-bar__search only-m text-field filter-search">' + icon('search') + '<input class="text-field__input" type="search" id="q-m" data-q placeholder="Zoek een taak" value="' + esc(S.q) + '"></span>' +
-    '<span class="board-bar__count muted">' + (S.q || S.labelFilter ? 'Gefilterd · ' : '') + plural(totalOpen, 'open taak', 'open taken') + '</span></div>' +
+    '<span class="board-bar__count muted">' + esc(boardCount()) + '</span></div>' +
     '<div class="board" id="board">' + S.lists.map(colHtml).join('') +
     '<div class="col col--new"><button class="col__newlist" type="button" data-act="new-list">' + icon('plus') + 'Nieuwe lijst</button></div></div></section>';
 }
@@ -1531,10 +1603,67 @@ async function reload(silent) {
   catch (e) { if (!silent) fail(e); }
 }
 /* taken */
-async function actQuickAdd(lid, title) {
+/* nieuwe taak bovenaan lijst lid: staat meteen op het bord (en animeert daar), het opslaan loopt op de achtergrond.
+   Mislukt het opslaan, dan verdwijnt de kaart weer en staat de tekst terug in het invoerveld. */
+function addTask(lid, title, anim) {
+  var id = uid(), now = new Date().toISOString(), own = /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(id);
+  var row = { list_id: lid, title: title, sort: topSort(lid), label_ids: S.labelFilter && IX.label[S.labelFilter] ? [S.labelFilter] : [], checklist: [] };
+  var t = Object.assign({ id: id, notes: null, due_date: null, done: false, done_at: null, created_at: now, updated_at: now }, row);
+  if (own) row.id = id;
+  S.tasks.push(t); index();
+  var f = fx(Object.assign({ kind: 'enter', id: id }, anim));
+  var p = Store.insert('tasks', row).then(function (r) {
+    var cur = IX.task[id];
+    if (cur && r.id === id) { cur.created_at = r.created_at; cur.updated_at = r.updated_at; if (r.owner_id) cur.owner_id = r.owner_id; return; }
+    /* het scherm is intussen opnieuw geladen, of de database gaf een eigen id: de rij uit de database overnemen */
+    r.checklist = arr(r.checklist); r.label_ids = arr(r.label_ids);
+    S.tasks = S.tasks.filter(function (x) { return x.id !== id && x.id !== r.id; }); S.tasks.push(r); f.id = r.id; f.el = null; index(); render(true);
+  }, function (e) {
+    S.tasks = S.tasks.filter(function (x) { return x.id !== id; }); index();
+    if (route.view === 'taken' && IX.list[lid] && (!S.adding || S.adding === lid)) { S.adding = lid; render(); var inp = $('#new-task'); if (inp && !inp.value) inp.value = title; } else render(true);
+    fail(e);
+  });
+  Store.pending[id] = p; p.then(function () { delete Store.pending[id]; });
+  return t;
+}
+function actQuickAdd(lid, title) {
   title = (title || '').trim(); if (!title || !IX.list[lid]) return;
   var inp = $('#new-task'); if (inp) inp.value = '';
-  try { S.tasks.push(await Store.insert('tasks', { list_id: lid, title: title, sort: topSort(lid), label_ids: [], checklist: [] })); index(); render(); } catch (e) { if (inp) inp.value = title; fail(e); }
+  addTask(lid, title, { delay: 60 }); render();
+}
+/* invoerkaart sluiten. save: getypte tekst wordt een taak. inPlace: alleen de kaart zelf vervangen in plaats van het
+   hele scherm opnieuw op te bouwen, zodat de klik die het sluiten veroorzaakte gewoon doorwerkt (menu, kaart openen).
+   Geeft de titel van de toegevoegde taak terug, of ''. */
+function closeComposer(save, inPlace) {
+  var inp = $('#new-task'), lid = S.adding; S.adding = null;
+  var card = inp && inp.closest('.tcard--new'); if (!card) return '';
+  var body = card.parentNode, col = card.closest('.col'), title = save && IX.list[lid] ? inp.value.trim() : '';
+  var g = card.cloneNode(true), gi = $('input', g);
+  g.classList.add('tcard--closing'); g.setAttribute('aria-hidden', 'true');
+  gi.removeAttribute('id'); gi.setAttribute('value', inp.value); gi.setAttribute('tabindex', '-1'); gi.readOnly = true;
+  $all('button', g).forEach(function (b) { b.removeAttribute('data-act'); b.setAttribute('tabindex', '-1'); });
+  var ghost = fx({ kind: 'ghost', lid: lid, html: g.outerHTML, h: card.offsetHeight });
+  inp.value = '';
+  var t = title ? addTask(lid, title, { from: card.offsetHeight, delay: FXT.delay }) : null;
+  if (t) ghost.tid = t.id;
+  if (inPlace) {
+    card.remove();
+    if (t && matchTask(t)) body.insertAdjacentHTML('afterbegin', cardHtml(t));
+    var n = $('.col__n', col); if (n) n.textContent = '(' + openTasks(lid).length + ')';
+    var bc = $('.board-bar__count'); if (bc) bc.textContent = boardCount();
+    fxRun();
+  }
+  return title;
+}
+/* invoerkaart openen in lijst id; staat hij daar al open en is hij leeg, dan sluit hij. Tekst die nog in een open
+   invoerkaart staat wordt eerst een taak. */
+function actAddTask(id) {
+  var inp = $('#new-task'), same = S.adding === id && !!inp;
+  if (same && inp.value.trim()) { actQuickAdd(id, inp.value); return; }
+  closeComposer(true);
+  if (!same) { S.adding = id; fx({ kind: 'open', lid: id }); }
+  render();
+  var nb = $('#new-task'); if (nb) nb.closest('.col__body').scrollTop = 0;
 }
 async function actToggleTask(id) {
   var t = IX.task[id]; if (!t) return;
@@ -1553,7 +1682,7 @@ async function actNewTask(lid) {
   lid = lid && IX.list[lid] ? lid : S.lists[0].id;
   var r = await taskDialog({ list_id: lid, title: '', label_ids: S.labelFilter ? [S.labelFilter] : [], checklist: [] });
   if (!r) return;
-  try { S.tasks.push(await Store.insert('tasks', Object.assign({ sort: topSort(r.data.list_id) }, r.data))); index(); if (route.view !== 'taken') go('taken'); else render(); toast('Taak toegevoegd.'); } catch (e) { fail(e); }
+  try { var nt = await Store.insert('tasks', Object.assign({ sort: topSort(r.data.list_id) }, r.data)); S.tasks.push(nt); index(); fx({ kind: 'enter', id: nt.id, delay: 120 }); if (route.view !== 'taken') go('taken'); else render(); toast('Taak toegevoegd.'); } catch (e) { fail(e); }
 }
 async function actEditTask(id) {
   var t = IX.task[id]; if (!t) return;
@@ -1618,7 +1747,7 @@ function actCalMove(dir) {
 /* lijsten */
 async function actNewList() {
   var name = await promptText('Nieuwe lijst', '', 'Toevoegen', 'Naam van de lijst'); if (!name) return null;
-  try { var l = await Store.insert('lists', { name: name, sort: S.lists.length ? S.lists[S.lists.length - 1].sort + 1 : 0 }); S.lists.push(l); index(); S.adding = l.id; if (route.view !== 'taken') go('taken'); else render(); var b = $('#board'); if (b) b.scrollLeft = b.scrollWidth; return l; } catch (e) { fail(e); return null; }
+  try { var l = await Store.insert('lists', { name: name, sort: S.lists.length ? S.lists[S.lists.length - 1].sort + 1 : 0 }); S.lists.push(l); index(); S.adding = l.id; fx({ kind: 'open', lid: l.id }); if (route.view !== 'taken') go('taken'); else render(); var b = $('#board'); if (b) b.scrollLeft = b.scrollWidth; return l; } catch (e) { fail(e); return null; }
 }
 async function actListRename(id) {
   var l = IX.list[id]; if (!l) return;
@@ -1721,8 +1850,13 @@ function placeMenu(d, btn) {
   m.style.cssText = 'position:fixed;margin:0;right:auto;left:' + left + 'px;top:' + top + 'px;max-height:' + (window.innerHeight - 16) + 'px;overflow-y:auto';
 }
 function bindEvents() {
+  /* klik naast de invoerkaart voor een nieuwe taak: de kaart sluit en wat er getypt is wordt een taak.
+     Alleen als de klik ook buiten de kaart begon (tekst selecteren en buiten de kaart loslaten telt niet). */
+  var downOutside = true;
+  document.addEventListener('pointerdown', function (e) { downOutside = !(e.target.closest && e.target.closest('.tcard--new')); }, true);
   document.addEventListener('click', function (e) {
     var t = e.target;
+    if (S.adding && downOutside && $('#new-task') && !t.closest('.tcard--new') && !t.closest('[data-act="add-task"]')) closeComposer(true, true);
     var dd = t.closest('[data-drpdwn]');
     if (dd) { e.preventDefault(); e.stopPropagation(); var d = dd.closest('.drpdwn'), open = !d.classList.contains('drpdwn--open'); closeMenus(d); d.classList.toggle('drpdwn--open', open); dd.setAttribute('aria-expanded', open ? 'true' : 'false'); if (open && dd.hasAttribute('data-fixed')) placeMenu(d, dd); return; }
     if (!t.closest('.drpdwn__menu')) closeMenus();
@@ -1731,8 +1865,8 @@ function bindEvents() {
       e.preventDefault(); e.stopPropagation(); closeMenus();
       var id = a.dataset.id;
       switch (a.dataset.act) {
-        case 'add-task': S.adding = S.adding === id && $('#new-task') && !$('#new-task').value ? null : id; render(); var nb = $('#new-task'); if (nb) nb.closest('.col__body').scrollTop = 0; break;
-        case 'add-cancel': S.adding = null; var x = $('#new-task'); if (x) x.value = ''; render(); break;
+        case 'add-task': actAddTask(id); break;
+        case 'add-cancel': closeComposer(false); render(); break;
         case 'add-confirm': actQuickAdd(id, $('#new-task').value); break;
         case 'toggle-task': actToggleTask(id); break;
         case 'toggle-done': S.openDone[id] = !S.openDone[id]; lsSet('todo.openDone', JSON.stringify(S.openDone)); render(); break;
@@ -1801,7 +1935,7 @@ function bindEvents() {
       if ($('.drpdwn--open')) { closeMenus(); return; }
       if (DG && DG.active) { dragEnd(false); return; }
       if (popupOpen()) { cancelPopup(); return; }
-      if (t.id === 'new-task') { S.adding = null; t.value = ''; render(); return; }
+      if (t.id === 'new-task') { closeComposer(false); render(); return; }
     }
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.body.classList.contains('auth-mode') && !popupOpen()) { e.preventDefault(); $('#zoek').focus(); return; }
     if (e.key === 'Tab' && t.classList && t.classList.contains('cl-text')) {
