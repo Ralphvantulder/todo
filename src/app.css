@@ -199,10 +199,14 @@ body[data-view=taken] .main,body[data-view=notities] .main{padding-bottom:0}
 .npane__head--editor{border-bottom:1px solid var(--border);padding-left:24px}
 .nstatus{flex:1;min-width:0;font-size:12px;color:var(--secondary-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .btn--pinned{color:var(--b600);background:var(--b100)}
-.neditor__title{flex-shrink:0;width:100%;border:0;outline:0;background:none;padding:20px 32px 8px;font:700 24px/32px var(--font);letter-spacing:-.01em;color:var(--primary-title)}
+.neditor__title{flex-shrink:0;width:100%;border:0;outline:0;background:none;padding:20px 32px 0;font:700 24px/32px var(--font);letter-spacing:-.01em;color:var(--primary-title)}
 .neditor__title::placeholder{color:var(--n300)}
-.neditor__body{flex:1;min-height:0;width:100%;border:0;outline:0;resize:none;background:none;padding:8px 32px 48px;font:400 15px/24px var(--font);color:var(--primary-text)}
-.neditor__body::placeholder{color:var(--n400)}
+/* de opmaakbalk hoort bij de tekstverwerker maar staat boven de titel: de onderdelen doen los mee in de kolom */
+.npane--editor .neditor__body{display:contents}
+.npane--editor>.npane__head{order:0}
+.npane--editor .rte__bar{order:1}
+.npane--editor .neditor__title{order:2}
+.npane--editor .rte__scroll{order:3}
 
 /* ============================================================
    TELEFOON
@@ -246,7 +250,7 @@ body[data-view=taken] .main,body[data-view=notities] .main{padding-bottom:0}
   .board-bar__count{display:none}
   .board{grid-auto-columns:86%;scroll-snap-type:x mandatory;padding:8px 8px 0}
   .col{scroll-snap-align:center}
-  .tcard__input,.neditor__body{font-size:16px}
+  .tcard__input,.rte .tiptap{font-size:16px}
 
   .notes{display:block}
   .npane{display:none;height:100%;border-right:0}
@@ -256,7 +260,8 @@ body[data-view=taken] .main,body[data-view=notities] .main{padding-bottom:0}
   .npane__head{padding-left:12px}
   .npane__head--editor{padding-left:12px}
   .neditor__title{padding:16px 16px 4px;font-size:22px}
-  .neditor__body{padding:8px 16px 32px}
+  .neditor__body .rte__scroll{padding:10px 16px 32px}
+  .neditor__body .rte__bar{padding:6px 10px}
 }
 @media print{.tabbar,.toast{display:none!important}}
 
@@ -359,3 +364,55 @@ body.dragging .tcard:hover{box-shadow:none}
 /* ---------- nieuwe taak: invoerkaart die sluit ---------- */
 .tcard--closing{pointer-events:none}
 .tcard--closing .tcard__input{caret-color:transparent}
+
+/* ---------- tekstverwerker (Tiptap) ---------- */
+.rte{display:flex;flex-direction:column;min-width:0;min-height:0}
+.rte__bar{display:flex;align-items:center;gap:2px;flex-shrink:0;padding:6px 26px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--border)}
+.rte__bar::-webkit-scrollbar{display:none}
+.rte__bar--table{display:none;background:var(--n50)}
+.rte--table .rte__bar--table{display:flex}
+.rte__btn{display:inline-grid;place-items:center;flex-shrink:0;min-width:30px;height:30px;padding:0 7px;border:0;border-radius:6px;background:none;color:var(--n600);font:600 14px/1 var(--font);white-space:nowrap;cursor:pointer}
+.rte__btn:hover{background:var(--hover-bg);color:var(--n800)}
+.rte__btn[aria-pressed="true"]{background:var(--active-bg);color:var(--active-text)}
+.rte__btn:disabled{opacity:.35;cursor:default;background:none}
+.rte__btn .icon{font-size:18px}
+.rte__bar--table .rte__btn{font-weight:500;font-size:13px;padding:0 9px}
+.rte__bar--table .rte__btn:last-child{margin-left:auto;color:var(--r600,#b42318)}
+.rte__sep{flex-shrink:0;width:1px;height:18px;margin:0 6px;background:var(--border)}
+.rte__scroll{flex:1;min-height:0;overflow-y:auto;padding:10px 32px 48px;cursor:text;scrollbar-width:thin}
+.rte__doc{min-height:100%}
+/* in het taakvenster: een kader zoals een invoerveld, dat meegroeit met de tekst */
+.rte--box{border:1px solid var(--input-border);border-radius:var(--radius);background:var(--container-background)}
+.rte--box:focus-within{border-color:var(--b500);outline:2px solid var(--focus-outline)}
+.rte--box .rte__bar{padding:4px 6px}
+.rte--box .rte__scroll{overflow:visible;padding:10px 14px 14px;min-height:140px}
+/* de tekst zelf */
+.rte .tiptap{outline:0;font:400 15px/24px var(--font);color:var(--primary-text);overflow-wrap:anywhere;white-space:pre-wrap;tab-size:4;-webkit-user-select:text;user-select:text}
+.rte .tiptap p{margin:0}
+.rte .tiptap h1{margin:14px 0 4px;font:700 22px/30px var(--font);color:var(--primary-title)}
+.rte .tiptap h2{margin:12px 0 4px;font:700 18px/26px var(--font);color:var(--primary-title)}
+.rte .tiptap h3{margin:10px 0 2px;font:600 16px/24px var(--font);color:var(--primary-title)}
+.rte .tiptap>:first-child{margin-top:0}
+.rte .tiptap ul,.rte .tiptap ol{margin:2px 0;padding-left:26px}
+.rte .tiptap ul{list-style:disc}
+.rte .tiptap ul ul{list-style:circle}
+.rte .tiptap ul ul ul{list-style:square}
+.rte .tiptap ol{list-style:decimal}
+.rte .tiptap ol ol{list-style:lower-alpha}
+.rte .tiptap ol ol ol{list-style:lower-roman}
+.rte .tiptap li::marker{color:var(--n500)}
+.rte .tiptap blockquote{margin:6px 0;padding-left:12px;border-left:3px solid var(--n300);color:var(--secondary-text)}
+.rte .tiptap code{padding:1px 4px;border-radius:4px;background:var(--n100);font:13px/20px var(--font-mono)}
+.rte .tiptap pre{margin:6px 0;padding:10px 12px;border-radius:6px;background:var(--n100);overflow-x:auto}
+.rte .tiptap pre code{padding:0;background:none}
+.rte .tiptap hr{margin:12px 0;border:0;border-top:1px solid var(--n300)}
+.rte .tiptap a{color:var(--link);text-decoration:underline;cursor:pointer}
+.rte .tiptap p.is-editor-empty:first-child::before{content:attr(data-placeholder);float:left;height:0;color:var(--n400);pointer-events:none}
+/* tabellen */
+.rte .tiptap .tableWrapper{margin:10px 0;overflow-x:auto}
+.rte .tiptap table{width:100%;margin:0;border-collapse:collapse;table-layout:fixed;overflow:hidden}
+.rte .tiptap td,.rte .tiptap th{position:relative;min-width:1em;padding:6px 10px;border:1px solid var(--n300);vertical-align:top;text-align:left}
+.rte .tiptap th{background:var(--n100);font-weight:600;color:var(--primary-title)}
+.rte .tiptap .selectedCell::after{content:"";position:absolute;inset:0;background:rgba(0,115,230,.12);pointer-events:none;z-index:2}
+.rte .tiptap .column-resize-handle{position:absolute;top:0;right:-2px;bottom:-2px;width:4px;background:var(--b400);pointer-events:none}
+.rte .tiptap.resize-cursor{cursor:col-resize}

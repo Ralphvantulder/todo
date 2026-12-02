@@ -27,6 +27,7 @@ Vormgeving: het Moneybird-template van het CRM voor de schil (bovenbalk, zijbalk
 - **Labels:** beheren onder Instellingen (naam en kleur). Boven het bord filter je op een label.
 - **Zoeken:** het zoekveld bovenin (toets `/`) filtert de taken, of op de notitiepagina alle notities.
 - **Notities:** links de projecten, in het midden de notities van het gekozen project, rechts de tekst. Een notitie kun je vastzetten of naar een ander project verplaatsen.
+- **Tekstverwerker (notities en de notities van een taak):** vet, cursief en onderstreept met de knoppen of Ctrl+B, Ctrl+I en Ctrl+U. Een lijst met bollen begin je door `- ` aan het begin van een regel te typen, een genummerde lijst met `1. ` (of gebruik de knoppen, of Ctrl+Shift+8 en Ctrl+Shift+7). Tab en Shift+Tab laten een lijstregel in- en uitspringen; twee keer Enter beëindigt de lijst. De tabelknop voegt een tabel van 3 bij 3 in; staat de cursor in een tabel, dan verschijnt een tweede balk voor rijen, kolommen en de kopregel. Tab springt naar de volgende cel en maakt in de laatste cel een nieuwe rij; kolommen maak je breder door de rand te verslepen. Ctrl+Z maakt ongedaan. Een link open je met Ctrl+klik.
 
 ## Toegang voor Claude
 
@@ -37,10 +38,10 @@ Claude werkt met een eigen Supabase-gebruiker die via `todo-toegang-claude.sql` 
 - `owner_id` niet meesturen: de database vult de eigenaar zelf in.
 - `tasks`: `list_id` (verplicht), `title`, `notes`, `label_ids` (uuid's uit `labels`), `due_date`, `done` en `done_at`, `sort` (laag = bovenaan; nieuwe taak bovenaan = laagste `sort` van de lijst min 1), `checklist` (JSON-lijst van `{"id","text","done","indent"}`; `indent` 1 = sub to do van het item erboven).
 - `deadlines` (losse deadlines): `title` en `due_date` (verplicht), `due_time` (optioneel, `HH:MM:SS`), `notes`, `done` en `done_at`. Een to do komt in de kalender door `due_date` op de taak te zetten.
-- `notes`: `project_id` (verplicht), `title`, `body` (platte tekst), `pinned`. Zet bij een wijziging `updated_at` op nu, dan staat de notitie bovenaan.
+- `notes`: `project_id` (verplicht), `title`, `body`, `pinned`. `body` is HTML zoals de tekstverwerker het bewaart (`<p>`, `<strong>`, `<em>`, `<u>`, `<h1>` tot `<h3>`, `<ul>`/`<ol>` met `<li><p>…</p></li>`, `<table>` met `<tr>`, `<th>`, `<td>`). Platte tekst mag ook: die wordt bij het openen omgezet, waarbij regels die met `- ` of `1. ` beginnen een lijst worden. Hetzelfde geldt voor `notes` van een taak. Zet bij een wijziging `updated_at` op nu, dan staat de notitie bovenaan.
 
 ## Bouwen
 
-De bronbestanden staan in `src/`. `python3 build.py` voegt ze samen tot `index.html` (Supabase JS 2.119.0 zit erin, geen CDN). Het logo staat in `src/logo.svg` (en als symbool `i-logo` in `src/icons.svg`); `build.py` schrijft het naar `icon.svg`, daarna maakt `node mkicons.js .` de PNG-iconen opnieuw.
+De bronbestanden staan in `src/`. `python3 build.py` voegt ze samen tot `index.html` (Supabase JS 2.119.0 en de tekstverwerker zitten erin, geen CDN). De tekstverwerker is Tiptap 3.35.1 (MIT) en staat als één bestand in `src/editor.js`; opnieuw bouwen kan met `cd editor && npm install && npm run build` (alleen nodig bij een nieuwe versie of extra onderdelen, zie `editor/entry.js`). Het logo staat in `src/logo.svg` (en als symbool `i-logo` in `src/icons.svg`); `build.py` schrijft het naar `icon.svg`, daarna maakt `node mkicons.js .` de PNG-iconen opnieuw.
 
 Gebruik op de laptop: Edge-snelkoppeling met `--app=<adres van de app>`. Op de telefoon: openen in de browser en "Zet op beginscherm".

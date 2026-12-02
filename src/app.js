@@ -170,7 +170,7 @@ function matchTask(t) {
   if (S.labelFilter && arr(t.label_ids).indexOf(S.labelFilter) < 0) return false;
   if (!S.q) return true;
   var q = norm(S.q);
-  return [t.title, t.notes].concat(arr(t.checklist).map(function (c) { return c.text; }), taskLabels(t).map(function (l) { return l.name; })).some(function (v) { return norm(v).indexOf(q) >= 0; });
+  return [t.title, rtText(t.notes)].concat(arr(t.checklist).map(function (c) { return c.text; }), taskLabels(t).map(function (l) { return l.name; })).some(function (v) { return norm(v).indexOf(q) >= 0; });
 }
 function openTasks(lid, all) { return S.tasks.filter(function (t) { return t.list_id === lid && !t.done && (all || matchTask(t)); }).sort(function (a, b) { return (a.sort - b.sort) || (a.created_at < b.created_at ? 1 : -1); }); }
 function doneTasks(lid) { return S.tasks.filter(function (t) { return t.list_id === lid && t.done && matchTask(t); }).sort(function (a, b) { return (a.done_at || '') < (b.done_at || '') ? 1 : -1; }); }
@@ -180,8 +180,8 @@ function deadlineCount() { var t = todayIso(); return S.deadlines.filter(functio
 function notesOf(pid) {
   return S.notes.filter(function (n) { return n.project_id === pid; }).sort(function (a, b) { return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0); });
 }
-function matchNote(n) { var q = norm(S.q); return norm(n.title).indexOf(q) >= 0 || norm(n.body).indexOf(q) >= 0; }
-function noteTitle(n) { return (n.title || '').trim() || (n.body || '').trim().split('\n')[0].slice(0, 60) || 'Naamloze notitie'; }
+function matchNote(n) { var q = norm(S.q); return norm(n.title).indexOf(q) >= 0 || norm(rtText(n.body)).indexOf(q) >= 0; }
+function noteTitle(n) { return (n.title || '').trim() || rtText(n.body).trim().split('\n')[0].slice(0, 60) || 'Naamloze notitie'; }
 
 /* ============================================================
    ROUTER EN VIEWS
@@ -207,6 +207,7 @@ function render(keepFocus) {
   try { html = ({ taken: vTaken, deadlines: vDeadlines, notities: vNotities, instellingen: vInstellingen })[route.view](); }
   catch (e) { console.error(e); html = '<section class="container"><div class="actionbar"><h1 class="actionbar__title">Er ging iets mis</h1></div><div class="alert alert--danger">' + icon('alert', 'alert__icon') + '<div class="alert__body">' + esc(e.message) + '</div></div></section>'; }
   rendering = true;
+  var rk = rteBeforeRender();
   main.innerHTML = html;
   document.body.dataset.view = route.view;
   $all('[data-nav]').forEach(function (a) {
@@ -226,6 +227,7 @@ function render(keepFocus) {
   var f = keep.focus ? document.getElementById(keep.focus) : null;
   if (f) { f.focus(); try { f.setSelectionRange(keep.sel[0], keep.sel[1]); } catch (e) {} if (keep.top) f.scrollTop = keep.top; }
   else if (!nt) { var af = $('[data-autofocus]', main); if (af) af.focus(); }
+  rteAfterRender(rk);
   rendering = false;
   fxRun();
 }
@@ -372,7 +374,7 @@ function calItems() {
   var q = norm(S.q), out = [];
   S.deadlines.forEach(function (d) { out.push({ kind: 'deadline', id: d.id, title: d.title, date: d.due_date, time: fmtTime(d.due_time), done: !!d.done, notes: d.notes || '', color: 'rood', sub: 'Deadline' }); });
   S.tasks.forEach(function (t) { if (!t.due_date) return; var l = IX.list[t.list_id]; out.push({ kind: 'task', id: t.id, title: t.title, date: t.due_date, time: '', done: !!t.done, notes: t.notes || '', color: l ? listColor(l) : 'grijs', sub: 'To do' + (l ? ' · ' + l.name : '') }); });
-  if (q) out = out.filter(function (x) { return norm(x.title).indexOf(q) >= 0 || norm(x.notes).indexOf(q) >= 0; });
+  if (q) out = out.filter(function (x) { return norm(x.title).indexOf(q) >= 0 || norm(rtText(x.notes)).indexOf(q) >= 0; });
   return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.time || '99') < (b.time || '99') ? -1 : (a.time || '99') > (b.time || '99') ? 1 : cmpName(a.title, b.title); });
 }
 function calChip(x) {
@@ -444,7 +446,7 @@ function notesSel() {
   return { pid: pid, nid: nid, depth: nid && route.extra ? 2 : pid && route.id ? 1 : 0 };
 }
 function noteItemHtml(n, sel, withProject) {
-  var snippet = (n.body || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+  var snippet = rtText(n.body).replace(/\s+/g, ' ').trim().slice(0, 90);
   return '<a class="nitem' + (n.id === sel ? ' nitem--on' : '') + '" href="#notities/' + esc(n.project_id) + '/' + esc(n.id) + '"><span class="nitem__title">' + (n.pinned ? icon('tack', 'icon--12') : '') + '<span>' + esc(noteTitle(n)) + '</span></span>' +
     '<span class="nitem__snippet">' + esc(snippet || 'Nog geen tekst') + '</span><span class="nitem__date">' + esc(fmtStamp(n.updated_at)) + (withProject && IX.project[n.project_id] ? ' · ' + esc(IX.project[n.project_id].name) : '') + '</span></a>';
 }
@@ -471,7 +473,7 @@ function vNotities() {
       '<button class="btn compact' + (n.pinned ? ' btn--pinned' : '') + '" type="button" data-act="note-pin" data-id="' + esc(n.id) + '" title="' + (n.pinned ? 'Losmaken' : 'Bovenaan vastzetten') + '">' + icon('tack', 'icon--14') + '<span class="btn__text">' + (n.pinned ? 'Vastgezet' : 'Vastzetten') + '</span></button>' +
       menu('btn btn--icon-only compact', 'Meer opties', S.projects.filter(function (x) { return x.id !== n.project_id; }).map(function (x) { return menuItem('note-move', n.id, 'folder', 'Naar ' + x.name, ' data-project="' + esc(x.id) + '"'); }).join('') + (S.projects.length > 1 ? '<hr class="drpdwn__divider">' : '') + menuItem('note-delete', n.id, 'trash', 'Notitie verwijderen', '', 'drpdwn__item--danger')) + '</div>' +
       '<input class="neditor__title" id="note-title" type="text" data-note="' + esc(n.id) + '" value="' + esc(n.title) + '" placeholder="Titel" autocomplete="off"' + (!n.title && !n.body ? ' data-autofocus' : '') + '>' +
-      '<textarea class="neditor__body" id="note-body" data-note="' + esc(n.id) + '" placeholder="Typ hier je notities…">' + esc(n.body) + '</textarea>'
+      '<div class="neditor__body" id="note-body" data-note="' + esc(n.id) + '"></div>'
     : '<div class="npane__empty">' + (p ? emptyState('Geen notitie geopend', 'Kies links een notitie of maak een nieuwe.', '<button class="btn btn--primary" type="button" data-act="new-note">' + icon('plus', 'icon--14') + '<span class="btn__text">Nieuwe notitie</span></button>') : emptyState('Notities per project', 'Maak eerst een project aan.')) + '</div>';
   return '<section class="notes notes--d' + sel.depth + '">' +
     '<div class="npane npane--projects"><div class="npane__head"><h1 class="npane__title">Projecten</h1><button class="btn btn--icon-only compact" type="button" data-act="new-project" title="Nieuw project" aria-label="Nieuw project">' + icon('plus') + '</button></div>' +
@@ -486,10 +488,9 @@ function vNotities() {
 /* automatisch opslaan van de geopende notitie */
 var NS = { id: null, timer: null, dirty: false };
 function setNoteStatus(txt) { var el = $('#note-status'); if (el) el.textContent = txt; }
-function noteInput(el) {
-  var n = IX.note[el.dataset.note]; if (!n) return;
+function noteInput(el) { var n = IX.note[el.dataset.note]; if (!n) return; n.title = el.value; noteEdited(n); }
+function noteEdited(n) {
   if (NS.dirty && NS.id && NS.id !== n.id) saveNote();
-  if (el.id === 'note-title') n.title = el.value; else n.body = el.value;
   n.updated_at = new Date().toISOString();
   NS.id = n.id; NS.dirty = true; dirty = true; setNoteStatus('Opslaan…');
   clearTimeout(NS.timer); NS.timer = setTimeout(saveNote, 800);
@@ -506,6 +507,124 @@ async function saveNote() {
   } catch (e) { NS.dirty = true; dirty = true; fail(e); setNoteStatus('Niet opgeslagen'); }
 }
 function flushNote() { return NS.dirty ? saveNote() : Promise.resolve(); }
+
+/* ============================================================
+   TEKSTVERWERKER voor notities (Tiptap, zit als src/editor.js in de pagina; zie de map editor/)
+   ============================================================ */
+/* Opgemaakte tekst wordt als HTML bewaard in hetzelfde veld als voorheen (notes.body en tasks.notes).
+   Notities in platte tekst blijven werken: rtIsHtml herkent het verschil, rtToHtml zet platte tekst om bij het
+   openen (regels met "- " of "1. " worden een lijst) en rtText geeft platte tekst terug voor zoeken en fragmenten. */
+var RT_HTML = /^\s*<(p|h[1-6]|ul|ol|table|blockquote|pre|hr|div)[\s>\/]/i;
+function rtIsHtml(s) { return RT_HTML.test(s || ''); }
+function rtToHtml(s) {
+  s = s || ''; if (rtIsHtml(s)) return s;
+  if (!s.trim()) return '';
+  var out = [], list = null;
+  s.replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
+    var b = /^\s*[-*•]\s+(.*)$/.exec(line), o = b ? null : /^\s*\d+[.)]\s+(.*)$/.exec(line), kind = b ? 'ul' : o ? 'ol' : null;
+    if (list && list !== kind) { out.push('</' + list + '>'); list = null; }
+    if (kind) { if (!list) { out.push('<' + kind + '>'); list = kind; } out.push('<li><p>' + esc((b || o)[1]) + '</p></li>'); }
+    else out.push('<p>' + esc(line) + '</p>');
+  });
+  if (list) out.push('</' + list + '>');
+  return out.join('');
+}
+var rtCache = {}, rtCacheN = 0;
+function rtText(s) {
+  s = s || ''; if (!rtIsHtml(s)) return s;
+  var c = rtCache[s]; if (c !== undefined) return c;
+  var t = s.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(td|th)>/gi, '\t').replace(/<\/(p|h[1-6]|li|tr|blockquote|pre|div)>/gi, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&(nbsp|lt|gt|quot|#39|#x27|amp);/g, function (m, e) { return { nbsp: ' ', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", amp: '&' }[e]; })
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (rtCacheN++ > 400) { rtCache = {}; rtCacheN = 0; }
+  rtCache[s] = t; return t;
+}
+/* knoppen: [opdracht, titel, inhoud]; '|' is een scheidingsstreep */
+var RT_BAR = [
+  ['bold', 'Vet (Ctrl+B)', '<b>B</b>'], ['italic', 'Cursief (Ctrl+I)', '<i style="font-family:Georgia,serif">I</i>'], ['underline', 'Onderstreept (Ctrl+U)', '<u>U</u>'], ['strike', 'Doorgehaald', '<s>S</s>'], '|',
+  ['h1', 'Grote kop', 'K1'], ['h2', 'Kleine kop', 'K2'], '|',
+  ['ul', 'Lijst met bollen (typ "- " aan het begin van een regel)', icon('ul')], ['ol', 'Genummerde lijst (typ "1. " aan het begin van een regel)', icon('ol')],
+  ['outdent', 'Minder inspringen (Shift+Tab)', icon('outdent')], ['indent', 'Meer inspringen (Tab)', icon('indent')], '|',
+  ['table', 'Tabel invoegen', icon('table')], '|',
+  ['undo', 'Ongedaan maken (Ctrl+Z)', icon('undo')], ['redo', 'Opnieuw (Ctrl+Y)', icon('redo')]
+];
+var RT_TABLE = [['rowAdd', 'Rij onder de cursor toevoegen', '+ Rij'], ['colAdd', 'Kolom rechts van de cursor toevoegen', '+ Kolom'], ['rowDel', 'Deze rij verwijderen', '− Rij'], ['colDel', 'Deze kolom verwijderen', '− Kolom'],
+  ['head', 'Kopregel aan of uit', 'Kopregel'], ['tableDel', 'Hele tabel verwijderen', 'Tabel verwijderen']];
+var RT_CMD = {
+  bold: function (c) { return c.toggleBold(); }, italic: function (c) { return c.toggleItalic(); }, underline: function (c) { return c.toggleUnderline(); }, strike: function (c) { return c.toggleStrike(); },
+  h1: function (c) { return c.toggleHeading({ level: 1 }); }, h2: function (c) { return c.toggleHeading({ level: 2 }); },
+  ul: function (c) { return c.toggleBulletList(); }, ol: function (c) { return c.toggleOrderedList(); },
+  indent: function (c) { return c.sinkListItem('listItem'); }, outdent: function (c) { return c.liftListItem('listItem'); },
+  table: function (c) { return c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }); },
+  rowAdd: function (c) { return c.addRowAfter(); }, colAdd: function (c) { return c.addColumnAfter(); }, rowDel: function (c) { return c.deleteRow(); }, colDel: function (c) { return c.deleteColumn(); },
+  head: function (c) { return c.toggleHeaderRow(); }, tableDel: function (c) { return c.deleteTable(); },
+  undo: function (c) { return c.undo(); }, redo: function (c) { return c.redo(); }
+};
+var RT_ON = { bold: ['bold'], italic: ['italic'], underline: ['underline'], strike: ['strike'], h1: ['heading', { level: 1 }], h2: ['heading', { level: 2 }], ul: ['bulletList'], ol: ['orderedList'] };
+function rteBarHtml(items, cls) {
+  return '<div class="rte__bar' + (cls || '') + '" role="toolbar" aria-label="Opmaak">' + items.map(function (b) {
+    return b === '|' ? '<span class="rte__sep"></span>' : '<button type="button" class="rte__btn" data-rt="' + b[0] + '" title="' + esc(b[1]) + '" aria-label="' + esc(b[1].replace(/ \(.*$/, '')) + '"' + (RT_ON[b[0]] ? ' aria-pressed="false"' : '') + ' tabindex="-1">' + b[2] + '</button>';
+  }).join('') + '</div>';
+}
+/* opts: { mount, body, placeholder, cls, modEnter (Ctrl+Enter is van het venster, geen regeleinde), onChange(html) }
+   Geeft { ed, host, html (de tekst zoals hij bewaard wordt), changed } terug. */
+var RTE = { note: null, task: null };
+function rteCreate(opts) {
+  var host = document.createElement('div'), r = { host: host, html: opts.body || '', changed: false, id: opts.id };
+  host.className = 'rte ' + (opts.cls || '');
+  host.innerHTML = rteBarHtml(RT_BAR) + rteBarHtml(RT_TABLE, ' rte__bar--table') + '<div class="rte__scroll"><div class="rte__doc"></div></div>';
+  opts.mount.replaceWith(host);
+  function sync() {
+    var ed = r.ed; if (!ed || ed.isDestroyed) return;
+    $all('[data-rt]', host).forEach(function (b) { var on = RT_ON[b.dataset.rt]; if (on) b.setAttribute('aria-pressed', ed.isActive(on[0], on[1]) ? 'true' : 'false'); });
+    host.classList.toggle('rte--table', ed.isActive('table'));
+    var inList = ed.isActive('listItem'); $all('[data-rt="indent"],[data-rt="outdent"]', host).forEach(function (b) { b.disabled = !inList; });
+  }
+  r.ed = new TT.Editor({
+    element: $('.rte__doc', host),
+    extensions: [
+      TT.StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: false, autolink: true } }),
+      TT.TableKit.configure({ table: { resizable: true } }),
+      TT.Placeholder.configure({ placeholder: opts.placeholder || '' }),
+      TT.Extension.create({ name: 'appKeys', priority: 1000, addKeyboardShortcuts: function () { return { 'Mod-Enter': function () { return !!opts.modEnter; } }; } })
+    ],
+    content: rtToHtml(opts.body),
+    editorProps: { attributes: { 'aria-label': opts.placeholder || 'Notities', spellcheck: 'true' } },
+    onUpdate: function (x) { r.html = x.editor.isEmpty ? '' : x.editor.getHTML(); r.changed = true; if (opts.onChange) opts.onChange(r.html); },
+    onTransaction: sync
+  });
+  /* knoppen: de cursor blijft in de tekst staan */
+  host.addEventListener('mousedown', function (e) { if (e.target.closest('.rte__bar')) e.preventDefault(); });
+  host.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-rt]');
+    if (b) { e.preventDefault(); e.stopPropagation(); if (!b.disabled) RT_CMD[b.dataset.rt](r.ed.chain().focus()).run(); return; }
+    var a = e.target.closest('.tiptap a[href]');
+    if (a) { e.preventDefault(); if (e.ctrlKey || e.metaKey) window.open(a.href, '_blank', 'noopener'); return; }
+    if (e.target.classList.contains('rte__scroll') || e.target.classList.contains('rte__doc')) r.ed.commands.focus('end');
+  });
+  sync();
+  return r;
+}
+function rteClose(key) { var r = RTE[key]; if (r) { RTE[key] = null; try { r.ed.destroy(); } catch (e) {} r.host.remove(); } }
+/* de notitiepagina wordt steeds opnieuw opgebouwd; de tekstverwerker van de geopende notitie verhuist mee,
+   zodat cursor, selectie en ongedaan maken blijven bestaan */
+function rteBeforeRender() {
+  var r = RTE.note; if (!r || !r.host.isConnected) return null;
+  return { focus: r.ed.isFocused, top: $('.rte__scroll', r.host).scrollTop };
+}
+function rteAfterRender(k) {
+  var mount = $('#note-body'), r = RTE.note;
+  if (!mount || !window.TT) { rteClose('note'); return; }
+  var id = mount.dataset.note, n = IX.note[id];
+  if (r && r.id === id && n) {
+    mount.replaceWith(r.host);
+    if (n.body !== r.html) { if (NS.dirty && NS.id === id) n.body = r.html; else { r.html = n.body || ''; r.changed = false; r.ed.commands.setContent(rtToHtml(n.body), { emitUpdate: false }); } }
+    if (k) { $('.rte__scroll', r.host).scrollTop = k.top; if (k.focus) r.ed.view.focus(); }
+    return;
+  }
+  rteClose('note');
+  RTE.note = rteCreate({ mount: mount, id: id, body: n ? n.body : '', cls: 'neditor__body', placeholder: 'Typ hier je notities…', onChange: function (html) { var x = IX.note[id]; if (!x) return; x.body = html; noteEdited(x); } });
+}
 
 /* ---------- INSTELLINGEN ---------- */
 function vInstellingen() {
@@ -559,7 +678,7 @@ function openPopup(opts) {
     });
   });
 }
-function closePopup() { $('#overlay').classList.remove('overlay--open'); $('#popup').classList.remove('popup--open'); popupCancel = null; }
+function closePopup() { $('#overlay').classList.remove('overlay--open'); $('#popup').classList.remove('popup--open'); popupCancel = null; rteClose('task'); }
 function cancelPopup() { var r = popupCancel; closePopup(); if (r) r(); }
 function popupOpen() { return $('#popup').classList.contains('popup--open'); }
 function confirmPopup(title, text, okLabel) {
@@ -616,17 +735,18 @@ function taskDialog(t) {
     '<div class="tsec"><label class="tsec__title" for="cl-new">' + icon('checklist') + 'Checklist <span class="muted" id="t-cl-count" style="font-weight:400"></span></label><div class="cl"><div id="t-cl">' + arr(t.checklist).map(clRowHtml).join('') + '</div>' +
     '<div class="cl-row cl-row--new"><span class="cl-plus">' + icon('plus', 'icon--14') + '</span><input class="text-field__input cl-text" id="cl-new" type="text" placeholder="Item toevoegen" autocomplete="off" enterkeyhint="done"></div>' +
     '<p class="tsec__hint">Enter voegt een item toe. Tab maakt van een item een sub to do, Shift+Tab zet het terug.</p></div></div>' +
-    '<div class="tsec"><label class="tsec__title" for="t-notes">' + icon('note') + 'Notities</label><textarea class="textarea tnotes" id="t-notes" placeholder="Typ een beschrijving of notities">' + esc(t.notes || '') + '</textarea></div>';
+    '<div class="tsec"><div class="tsec__title">' + icon('note') + 'Notities</div><div id="t-notes-rte"></div></div>';
   var buttons = [{ label: isNew ? 'Toevoegen' : 'Opslaan', cls: 'btn--primary', validate: function () { var ok = !!$('#t-title').value.trim(); $('#t-title').parentNode.classList.toggle('text-field--error', !ok); if (!ok) $('#t-title').focus(); return ok; } }, { label: 'Annuleren', cancel: true }];
   if (!isNew) buttons.push({ label: 'Verwijderen', cls: 'btn--danger', value: 'delete' });
   S.clNewSub = false;
   var p = openPopup({ side: true, title: isNew ? 'Nieuwe taak' : 'Taak', body: body, buttons: buttons, collect: function () {
     clAdd();
-    return { title: $('#t-title').value.trim(), list_id: $('#t-list').value, due_date: $('#t-due').value || null, notes: $('#t-notes').value.trim() || null,
+    return { title: $('#t-title').value.trim(), list_id: $('#t-list').value, due_date: $('#t-due').value || null, notes: RTE.task && RTE.task.changed ? RTE.task.html || null : t.notes || null,
       label_ids: $all('#t-labels .lbl--on').map(function (b) { return b.dataset.lblpick; }),
       checklist: $all('#t-cl .cl-row').map(function (r) { return { id: r.dataset.clid, text: $('.cl-text', r).value.trim(), done: $('.cl-check', r).checked, indent: r.classList.contains('cl-row--sub') ? 1 : 0 }; }).filter(function (c) { return c.text; }).map(function (c, i) { if (!i) c.indent = 0; return c; }) };
   } });
-  clCount(); autoGrow($('#t-notes')); setTimeout(function () { autoGrow($('#t-notes')); }, 60);
+  clCount();
+  rteClose('task'); RTE.task = rteCreate({ mount: $('#t-notes-rte'), body: t.notes, cls: 'rte--box', placeholder: 'Typ een beschrijving of notities', modEnter: true });
   return p;
 }
 
@@ -954,7 +1074,7 @@ function bindEvents() {
   document.addEventListener('input', function (e) {
     if (e.target.id === 't-notes') autoGrow(e.target);
     var t = e.target;
-    if (t.id === 'note-title' || t.id === 'note-body') { noteInput(t); return; }
+    if (t.id === 'note-title') { noteInput(t); return; }
     var tf = t.closest && t.closest('.text-field--error'); if (tf && t.value.trim()) tf.classList.remove('text-field--error');
     if (t.id === 'zoek' || t.hasAttribute('data-q')) {
       S.q = t.value;
@@ -972,7 +1092,7 @@ function bindEvents() {
       if (popupOpen()) { cancelPopup(); return; }
       if (t.id === 'new-task') { closeComposer(false); render(); return; }
     }
-    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.body.classList.contains('auth-mode') && !popupOpen()) { e.preventDefault(); $('#zoek').focus(); return; }
+    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable && !document.body.classList.contains('auth-mode') && !popupOpen()) { e.preventDefault(); $('#zoek').focus(); return; }
     if (e.key === 'Tab' && t.classList && t.classList.contains('cl-text')) {
       var row = t.closest('.cl-row');
       if (t.id === 'cl-new') { if (t.value.trim()) { e.preventDefault(); S.clNewSub = !e.shiftKey && !!$('#t-cl .cl-row'); row.classList.toggle('cl-row--sub', S.clNewSub); } return; }
@@ -988,7 +1108,7 @@ function bindEvents() {
     if (t.id === 'cl-new' && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); clAdd(); return; }
     if (t.classList && t.classList.contains('cl-text') && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); if (t.value.trim()) clInsertAfter(t.closest('.cl-row')); else $('#cl-new').focus(); return; }
     if (t.id === 'new-label') { e.preventDefault(); actLabelAdd(); return; }
-    if (t.id === 'note-title') { e.preventDefault(); $('#note-body').focus(); return; }
+    if (t.id === 'note-title') { e.preventDefault(); if (RTE.note) RTE.note.ed.view.focus(); return; }
     if (popupOpen() && (t.id === 'p-text' || t.id === 't-title' || t.id === 't-due' || t.id === 'd-title' || t.id === 'd-date' || t.id === 'd-time' || e.ctrlKey || e.metaKey)) { e.preventDefault(); var b = $('#popup [data-pbtn="0"]'); if (b) b.click(); }
   });
   $('#overlay').addEventListener('click', cancelPopup);

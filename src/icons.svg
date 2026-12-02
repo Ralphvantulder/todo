@@ -2,6 +2,13 @@
   <defs>
     <linearGradient id="todo-logo-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8b93f5"/><stop offset=".55" stop-color="#5b5fc7"/><stop offset="1" stop-color="#3d3e93"/></linearGradient>
     <symbol id="i-logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="url(#todo-logo-bg)"/><rect x="14" y="14" width="36" height="36" rx="10" fill="#fff"/><path d="M23 33l6.5 6.5L42 26" fill="none" stroke="#5b5fc7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ul" viewBox="0 0 24 24"><circle cx="4.5" cy="6" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.4" fill="currentColor" stroke="none"/><path d="M9.5 6H21M9.5 12H21M9.5 18H21"/></symbol>
+    <symbol id="i-ol" viewBox="0 0 24 24"><path d="M10 6h11M10 12h11M10 18h11"/><path d="M3.6 5L5.2 4v5M3.6 9h3.2"/><path d="M3.5 14.6c.1-.9.8-1.4 1.6-1.4.9 0 1.5.6 1.5 1.4 0 .7-.4 1.1-1 1.7l-2.1 2.2h3.3"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.2 4.5v15M14.8 4.5v15"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.5 13.5L4 9l4.5-4.5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15.5 13.5L20 9l-4.5-4.5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+    <symbol id="i-indent" viewBox="0 0 24 24"><path d="M3.5 5h17M11 10h9.5M11 14.5h9.5M3.5 19.5h17M4 9.5l3 2.75-3 2.75"/></symbol>
+    <symbol id="i-outdent" viewBox="0 0 24 24"><path d="M3.5 5h17M11 10h9.5M11 14.5h9.5M3.5 19.5h17M7 9.5l-3 2.75 3 2.75"/></symbol>
     <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-checklist" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M7 9.5l1.5 1.5L11 8M7 15.5l1.5 1.5L11 14M14 10h3.5M14 16h3.5"/></symbol>
     <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M9 10h6M9 14h6M9 18h3"/></symbol>

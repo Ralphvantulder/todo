@@ -13,7 +13,7 @@ assert js.count("'%%SUPABASE_URL%%'") == 1 and js.count("'%%SUPABASE_KEY%%'") ==
 js = js.replace("'%%SUPABASE_URL%%'", json.dumps(SUPABASE_URL)).replace("'%%SUPABASE_KEY%%'", json.dumps(SUPABASE_KEY))
 parts = {'/*TEMPLATE_CSS*/': (src/'template.css').read_text(), '/*APP_CSS*/': (src/'app.css').read_text(),
          '/*TEMPLATE_TAIL_CSS*/': (src/'template-tail.css').read_text(), '<!--ICONS-->': (src/'icons.svg').read_text(),
-         '/*SUPABASE_JS*/': (src/'supabase.js').read_text(), '/*APP_JS*/': js}
+         '/*EDITOR_JS*/': (src/'editor.js').read_text(), '/*SUPABASE_JS*/': (src/'supabase.js').read_text(), '/*APP_JS*/': js}
 for k, v in parts.items():
     assert h.count(k) == 1, k
     assert '</script' not in v.lower() or k == '<!--ICONS-->', k
