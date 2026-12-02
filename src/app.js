@@ -513,21 +513,40 @@ function flushNote() { return NS.dirty ? saveNote() : Promise.resolve(); }
    ============================================================ */
 /* Opgemaakte tekst wordt als HTML bewaard in hetzelfde veld als voorheen (notes.body en tasks.notes).
    Notities in platte tekst blijven werken: rtIsHtml herkent het verschil, rtToHtml zet platte tekst om bij het
-   openen (regels met "- " of "1. " worden een lijst) en rtText geeft platte tekst terug voor zoeken en fragmenten. */
+   openen (regels met een bol of nummer worden een lijst) en rtText geeft platte tekst terug voor zoeken en fragmenten. */
 var RT_HTML = /^\s*<(p|h[1-6]|ul|ol|table|blockquote|pre|hr|div)[\s>\/]/i;
 function rtIsHtml(s) { return RT_HTML.test(s || ''); }
+/* platte tekst → HTML. Regels met een bol of streepje worden een lijst met bollen, regels met "1." of "1)" een
+   genummerde lijst die bij dat getal begint; inspringen met tabs of spaties geeft een lijst in een lijst. */
+var RT_BUL = /^([ \t]*)(?:[-*•●○◦▪■□§·–—]|o(?=\t))[ \t]+(\S.*)$/, RT_NUM = /^([ \t]*)(\d{1,3}|[a-z])[.)][ \t]+(\S.*)$/;
+function rtListLines(s) { return (s || '').split(/\r\n?|\n/).filter(function (l) { return RT_BUL.test(l) || /^[ \t]*\d{1,3}[.)][ \t]+\S/.test(l); }).length; }
 function rtToHtml(s) {
   s = s || ''; if (rtIsHtml(s)) return s;
   if (!s.trim()) return '';
-  var out = [], list = null;
+  var out = [], stack = [];   /* stack: de lijsten die open staan, buitenste eerst: { indent, kind, start, items: [{ text, lists }] } */
+  function listHtml(l) {
+    return '<' + l.kind + (l.kind === 'ol' && l.start !== 1 ? ' start="' + l.start + '"' : '') + '>' +
+      l.items.map(function (i) { return '<li><p>' + esc(i.text) + '</p>' + i.lists.map(listHtml).join('') + '</li>'; }).join('') + '</' + l.kind + '>';
+  }
   s.replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
-    var b = /^\s*[-*•]\s+(.*)$/.exec(line), o = b ? null : /^\s*\d+[.)]\s+(.*)$/.exec(line), kind = b ? 'ul' : o ? 'ol' : null;
-    if (list && list !== kind) { out.push('</' + list + '>'); list = null; }
-    if (kind) { if (!list) { out.push('<' + kind + '>'); list = kind; } out.push('<li><p>' + esc((b || o)[1]) + '</p></li>'); }
-    else out.push('<p>' + esc(line) + '</p>');
+    var b = RT_BUL.exec(line), o = b ? null : RT_NUM.exec(line);
+    var ws = b ? b[1] : o ? o[1] : '', kind = b ? 'ul' : 'ol', alpha = !!o && !/\d/.test(o[2]), indent = 0, i;
+    for (i = 0; i < ws.length; i++) indent += ws.charAt(i) === '\t' ? 4 : 1;
+    /* "a." telt alleen als onderdeel van een lijst: ingesprongen onder een punt, of als vervolg op "a." */
+    if (alpha && !stack.some(function (l) { return l.indent < indent || (l.indent === indent && l.alpha); })) o = null;
+    if (!b && !o) { stack = []; out.push({ p: line }); return; }
+    while (stack.length && indent < stack[stack.length - 1].indent) stack.pop();
+    var top = stack[stack.length - 1];
+    if (top && top.indent === indent && top.kind !== kind) { stack.pop(); top = null; }   /* ander soort lijst op dezelfde diepte */
+    if (!top || top.indent !== indent) {
+      var par = stack[stack.length - 1];
+      top = { indent: indent, kind: kind, alpha: alpha, start: !o ? 1 : alpha ? o[2].charCodeAt(0) - 96 : +o[2], items: [] };
+      if (par) par.items[par.items.length - 1].lists.push(top); else out.push(top);
+      stack.push(top);
+    }
+    top.items.push({ text: b ? b[2] : o[3], lists: [] });
   });
-  if (list) out.push('</' + list + '>');
-  return out.join('');
+  return out.map(function (x) { return x.p !== undefined ? '<p>' + esc(x.p) + '</p>' : listHtml(x); }).join('');
 }
 var rtCache = {}, rtCacheN = 0;
 function rtText(s) {
@@ -554,8 +573,7 @@ var RT_CMD = {
   bold: function (c) { return c.toggleBold(); }, italic: function (c) { return c.toggleItalic(); }, underline: function (c) { return c.toggleUnderline(); }, strike: function (c) { return c.toggleStrike(); },
   h1: function (c) { return c.toggleHeading({ level: 1 }); }, h2: function (c) { return c.toggleHeading({ level: 2 }); },
   ul: function (c) { return c.toggleBulletList(); }, ol: function (c) { return c.toggleOrderedList(); },
-  indent: function (c) { return c.sinkListItem('listItem'); }, outdent: function (c) { return c.liftListItem('listItem'); },
-  table: function (c) { return c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }); },
+    table: function (c) { return c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }); },
   rowAdd: function (c) { return c.addRowAfter(); }, colAdd: function (c) { return c.addColumnAfter(); }, rowDel: function (c) { return c.deleteRow(); }, colDel: function (c) { return c.deleteColumn(); },
   head: function (c) { return c.toggleHeaderRow(); }, tableDel: function (c) { return c.deleteTable(); },
   undo: function (c) { return c.undo(); }, redo: function (c) { return c.redo(); }
@@ -566,9 +584,103 @@ function rteBarHtml(items, cls) {
     return b === '|' ? '<span class="rte__sep"></span>' : '<button type="button" class="rte__btn" data-rt="' + b[0] + '" title="' + esc(b[1]) + '" aria-label="' + esc(b[1].replace(/ \(.*$/, '')) + '"' + (RT_ON[b[0]] ? ' aria-pressed="false"' : '') + ' tabindex="-1">' + b[2] + '</button>';
   }).join('') + '</div>';
 }
+/* ---------- nummering en inspringen ---------- */
+/* Een genummerde lijst is in HTML een <ol> met een beginnummer (start). Staat er iets tussen twee lijsten, dan zijn het
+   twee losse lijsten en begint de tweede uit zichzelf weer bij 1. Daarom loopt er na elke wijziging een controle mee
+   (appendTransaction, de aanpak die de maker van ProseMirror hiervoor aanraadt) die het beginnummer bijwerkt:
+   - alleen lege regels ertussen en de lijst begint bij 1: hij telt door vanaf de vorige lijst;
+   - de lijst telde al door (beginnummer sloot aan op de vorige lijst): hij blijft aansluiten, ook als de vorige lijst
+     langer of korter wordt of er tekst tussen komt;
+   - de lijst begint bij 1 na gewone tekst (een kopje bijvoorbeeld) of bij een zelf getypt ander getal: zo laten. */
+function rtBlank(n) { return n.type.name === 'paragraph' && !n.textContent.trim(); }
+function rtOrdered(doc) {   /* alle genummerde lijsten, met de vorige genummerde lijst in hetzelfde blok */
+  var out = [];
+  (function walk(node, at) {
+    var prev = null, content = false;
+    node.forEach(function (ch, off) {
+      var pos = at + off;
+      if (ch.type.name === 'orderedList') { out.push(prev = { pos: pos, node: ch, prev: prev, content: content, start: ch.attrs.start || 1 }); content = false; }
+      else if (!rtBlank(ch)) content = true;
+      if (!ch.isTextblock && !ch.isLeaf) walk(ch, pos + 1);
+    });
+  })(doc, 0);
+  return out;
+}
+function rtRenumber(doc, was) {   /* was: plaatsen van lijsten die al doortelden. Geeft de lijsten terug die een ander beginnummer krijgen. */
+  return rtOrdered(doc).filter(function (e) {
+    if (!e.prev) return false;
+    var want = e.prev.start + e.prev.node.childCount;
+    if (e.start === want || !((e.start === 1 && !e.content) || (was && was[e.pos]))) return false;
+    e.start = want; return true;
+  });
+}
+function rtNumbering() {
+  return TT.Extension.create({ name: 'appNumbering', addProseMirrorPlugins: function () {
+    return [new TT.Plugin({ key: new TT.PluginKey('appNumbering'), appendTransaction: function (trs, oldState, newState) {
+      var changed = trs.some(function (t) { return t.docChanged; });
+      if (!changed && !trs.some(function (t) { return t.getMeta('rtRenumber'); })) return null;
+      var was = {};
+      if (changed) rtOrdered(oldState.doc).forEach(function (e) {
+        if (!e.prev || e.start !== e.prev.start + e.prev.node.childCount) return;
+        var pos = e.pos, gone = false;
+        trs.forEach(function (t) { var m = t.mapping.mapResult(pos, 1); pos = m.pos; if (m.deleted) gone = true; });
+        if (!gone) was[pos] = true;
+      });
+      var fix = rtRenumber(newState.doc, was); if (!fix.length) return null;
+      var tr = newState.tr;
+      fix.forEach(function (e) { tr.setNodeMarkup(e.pos, null, Object.assign({}, e.node.attrs, { start: e.start })); });
+      return tr;
+    } })];
+  } });
+}
+function rteLi($p) { for (var d = $p.depth; d > 0; d--) if ($p.node(d).type.name === 'listItem') return d; return 0; }
+function rteBlocks(state) {   /* de alinea's in de selectie: [{ pos (begin van de tekst), node }] */
+  var out = [];
+  state.doc.nodesBetween(state.selection.from, state.selection.to, function (n, pos) { if (n.isTextblock) { out.push({ pos: pos + 1, node: n }); return false; } });
+  return out;
+}
+function rteTabbed(b) { var f = b.node.firstChild; return !!f && f.isText && f.text.charAt(0) === '\t'; }
+/* Meer inspringen. In een lijst: een niveau dieper. Daarbuiten: een tab (met de toets op de plaats van de cursor, met de
+   knop vooraan de regel). key = via Tab; geeft false terug als een ander de toets mag afhandelen: de volgende cel in een
+   tabel, of het volgende veld in een venster (out). */
+function rteIndent(ed, key, out) {
+  var st = ed.state, sel = st.selection;
+  if (rteLi(sel.$from)) {
+    if (ed.can().sinkListItem('listItem')) return ed.chain().focus().sinkListItem('listItem').run();
+    return !(key && ed.isActive('table'));
+  }
+  if (key && (out || ed.isActive('table'))) return false;
+  var tr = st.tr;
+  if (key && sel.empty) tr.insertText('\t'); else rteBlocks(st).reverse().forEach(function (b) { tr.insertText('\t', b.pos); });
+  if (tr.docChanged) ed.view.dispatch(tr.scrollIntoView());
+  return true;
+}
+/* Minder inspringen. In een lijst: een niveau terug; op het bovenste niveau wordt het gewone tekst en telt de rest van
+   de lijst eronder door. Daarbuiten: de tab vooraan de regel weg. */
+function rteOutdent(ed, key) {
+  var st = ed.state, sel = st.selection, d = rteLi(sel.$from);
+  if (d) {
+    var list = sel.$from.node(d - 1), nested = d > 2 && sel.$from.node(d - 2).type.name === 'listItem';
+    var next = !nested && list.type.name === 'orderedList' ? (list.attrs.start || 1) + sel.$from.index(d - 1) : 0;
+    return ed.chain().focus().liftListItem('listItem').command(function (o) {
+      var $to = o.tr.selection.$to, pos, n;
+      if (!next || $to.depth < d - 1) return true;
+      for (pos = $to.after(d - 1); (n = o.tr.doc.nodeAt(pos)) && n.type.name === 'orderedList'; pos += n.nodeSize) {
+        if (n.attrs.start !== next) o.tr.setNodeMarkup(pos, null, Object.assign({}, n.attrs, { start: next }));
+        next += n.childCount;
+      }
+      return true;
+    }).run();
+  }
+  if (key && ed.isActive('table')) return false;
+  var tr = st.tr;
+  rteBlocks(st).reverse().forEach(function (b) { if (rteTabbed(b)) tr.delete(b.pos, b.pos + 1); });
+  if (!tr.docChanged) return !key;   /* niets om terug te zetten: Shift+Tab gaat dan naar het vorige veld */
+  ed.view.dispatch(tr); return true;
+}
 /* opts: { mount, body, placeholder, cls, modEnter (Ctrl+Enter is van het venster, geen regeleinde), onChange(html) }
    Geeft { ed, host, html (de tekst zoals hij bewaard wordt), changed } terug. */
-var RTE = { note: null, task: null };
+var RTE = { note: null, task: null }, RT_PARSE = { preserveWhitespace: true };   /* tabs en dubbele spaties blijven staan */
 function rteCreate(opts) {
   var host = document.createElement('div'), r = { host: host, html: opts.body || '', changed: false, id: opts.id };
   host.className = 'rte ' + (opts.cls || '');
@@ -578,7 +690,9 @@ function rteCreate(opts) {
     var ed = r.ed; if (!ed || ed.isDestroyed) return;
     $all('[data-rt]', host).forEach(function (b) { var on = RT_ON[b.dataset.rt]; if (on) b.setAttribute('aria-pressed', ed.isActive(on[0], on[1]) ? 'true' : 'false'); });
     host.classList.toggle('rte--table', ed.isActive('table'));
-    var inList = ed.isActive('listItem'); $all('[data-rt="indent"],[data-rt="outdent"]', host).forEach(function (b) { b.disabled = !inList; });
+    var inList = !!rteLi(ed.state.selection.$from);
+    $('[data-rt="indent"]', host).disabled = inList && !ed.can().sinkListItem('listItem');
+    $('[data-rt="outdent"]', host).disabled = !inList && !rteBlocks(ed.state).some(rteTabbed);
   }
   r.ed = new TT.Editor({
     element: $('.rte__doc', host),
@@ -586,10 +700,23 @@ function rteCreate(opts) {
       TT.StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: false, autolink: true } }),
       TT.TableKit.configure({ table: { resizable: true } }),
       TT.Placeholder.configure({ placeholder: opts.placeholder || '' }),
-      TT.Extension.create({ name: 'appKeys', priority: 1000, addKeyboardShortcuts: function () { return { 'Mod-Enter': function () { return !!opts.modEnter; } }; } })
+      rtNumbering(),
+      TT.Extension.create({ name: 'appKeys', priority: 1000, addKeyboardShortcuts: function () {
+        var ed = this.editor;
+        return { 'Mod-Enter': function () { return !!opts.modEnter; }, 'Tab': function () { return rteIndent(ed, true, !!opts.modEnter); }, 'Shift-Tab': function () { return rteOutdent(ed, true); } };
+      } })
     ],
-    content: rtToHtml(opts.body),
-    editorProps: { attributes: { 'aria-label': opts.placeholder || 'Notities', spellcheck: 'true' } },
+    content: rtToHtml(opts.body), parseOptions: RT_PARSE,
+    editorProps: {
+      attributes: { 'aria-label': opts.placeholder || 'Notities', spellcheck: 'true' },
+      /* geplakte platte tekst met bollen of nummers wordt een echte lijst */
+      handlePaste: function (view, ev) {
+        var cd = ev.clipboardData, t;
+        if (!cd || [].indexOf.call(cd.types || [], 'text/html') >= 0 || r.ed.isActive('codeBlock')) return false;
+        t = cd.getData('text/plain'); if (!t || rtIsHtml(t) || rtListLines(t) < 2) return false;
+        r.ed.chain().focus().insertContent(rtToHtml(t), { parseOptions: RT_PARSE }).run(); return true;
+      }
+    },
     onUpdate: function (x) { r.html = x.editor.isEmpty ? '' : x.editor.getHTML(); r.changed = true; if (opts.onChange) opts.onChange(r.html); },
     onTransaction: sync
   });
@@ -597,14 +724,17 @@ function rteCreate(opts) {
   host.addEventListener('mousedown', function (e) { if (e.target.closest('.rte__bar')) e.preventDefault(); });
   host.addEventListener('click', function (e) {
     var b = e.target.closest('[data-rt]');
-    if (b) { e.preventDefault(); e.stopPropagation(); if (!b.disabled) RT_CMD[b.dataset.rt](r.ed.chain().focus()).run(); return; }
+    if (b) { e.preventDefault(); e.stopPropagation(); if (b.disabled) return; if (b.dataset.rt === 'indent') rteIndent(r.ed); else if (b.dataset.rt === 'outdent') rteOutdent(r.ed); else RT_CMD[b.dataset.rt](r.ed.chain().focus()).run(); return; }
     var a = e.target.closest('.tiptap a[href]');
     if (a) { e.preventDefault(); if (e.ctrlKey || e.metaKey) window.open(a.href, '_blank', 'noopener'); return; }
     if (e.target.classList.contains('rte__scroll') || e.target.classList.contains('rte__doc')) r.ed.commands.focus('end');
   });
+  rteNormalize(r.ed);
   sync();
   return r;
 }
+/* nummering rechtzetten zonder dat de notitie als gewijzigd telt (na openen of opnieuw laden) */
+function rteNormalize(ed) { ed.view.dispatch(ed.state.tr.setMeta('rtRenumber', true).setMeta('addToHistory', false).setMeta('preventUpdate', true)); }
 function rteClose(key) { var r = RTE[key]; if (r) { RTE[key] = null; try { r.ed.destroy(); } catch (e) {} r.host.remove(); } }
 /* de notitiepagina wordt steeds opnieuw opgebouwd; de tekstverwerker van de geopende notitie verhuist mee,
    zodat cursor, selectie en ongedaan maken blijven bestaan */
@@ -618,7 +748,7 @@ function rteAfterRender(k) {
   var id = mount.dataset.note, n = IX.note[id];
   if (r && r.id === id && n) {
     mount.replaceWith(r.host);
-    if (n.body !== r.html) { if (NS.dirty && NS.id === id) n.body = r.html; else { r.html = n.body || ''; r.changed = false; r.ed.commands.setContent(rtToHtml(n.body), { emitUpdate: false }); } }
+    if (n.body !== r.html) { if (NS.dirty && NS.id === id) n.body = r.html; else { r.html = n.body || ''; r.changed = false; r.ed.commands.setContent(rtToHtml(n.body), { emitUpdate: false, parseOptions: RT_PARSE }); } }
     if (k) { $('.rte__scroll', r.host).scrollTop = k.top; if (k.focus) r.ed.view.focus(); }
     return;
   }
