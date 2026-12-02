@@ -446,9 +446,9 @@ function notesSel() {
   return { pid: pid, nid: nid, depth: nid && route.extra ? 2 : pid && route.id ? 1 : 0 };
 }
 function noteItemHtml(n, sel, withProject) {
-  var snippet = rtText(n.body).replace(/\s+/g, ' ').trim().slice(0, 90);
+  var d = new Date(n.updated_at), when = n.updated_at ? fmtDate(isoDate(d), d.getFullYear() !== today().getFullYear()) + ' · ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) : '';
   return '<a class="nitem' + (n.id === sel ? ' nitem--on' : '') + '" href="#notities/' + esc(n.project_id) + '/' + esc(n.id) + '"><span class="nitem__title">' + (n.pinned ? icon('tack', 'icon--12') : '') + '<span>' + esc(noteTitle(n)) + '</span></span>' +
-    '<span class="nitem__snippet">' + esc(snippet || 'Nog geen tekst') + '</span><span class="nitem__date">' + esc(fmtStamp(n.updated_at)) + (withProject && IX.project[n.project_id] ? ' · ' + esc(IX.project[n.project_id].name) : '') + '</span></a>';
+    '<span class="nitem__date" title="Laatst gewijzigd">' + esc(when) + (withProject && IX.project[n.project_id] ? ' · ' + esc(IX.project[n.project_id].name) : '') + '</span></a>';
 }
 function noteListHtml(sel) {
   if (S.q) {

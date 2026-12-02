@@ -599,8 +599,7 @@ body[data-view=taken] .main,body[data-view=notities] .main{padding-bottom:0}
 .nitem__title{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--primary-title);min-width:0}
 .nitem__title span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nitem__title .icon{color:var(--b500)}
-.nitem__snippet{font-size:13px;line-height:18px;color:var(--secondary-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nitem__date{font-size:12px;line-height:16px;color:var(--n400)}
+.nitem__date{font-size:12px;line-height:16px;color:var(--secondary-text)}
 .npane__head--editor{border-bottom:1px solid var(--border);padding-left:24px}
 .nstatus{flex:1;min-width:0;font-size:12px;color:var(--secondary-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .btn--pinned{color:var(--b600);background:var(--b100)}
@@ -1639,9 +1638,9 @@ function notesSel() {
   return { pid: pid, nid: nid, depth: nid && route.extra ? 2 : pid && route.id ? 1 : 0 };
 }
 function noteItemHtml(n, sel, withProject) {
-  var snippet = rtText(n.body).replace(/\s+/g, ' ').trim().slice(0, 90);
+  var d = new Date(n.updated_at), when = n.updated_at ? fmtDate(isoDate(d), d.getFullYear() !== today().getFullYear()) + ' · ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) : '';
   return '<a class="nitem' + (n.id === sel ? ' nitem--on' : '') + '" href="#notities/' + esc(n.project_id) + '/' + esc(n.id) + '"><span class="nitem__title">' + (n.pinned ? icon('tack', 'icon--12') : '') + '<span>' + esc(noteTitle(n)) + '</span></span>' +
-    '<span class="nitem__snippet">' + esc(snippet || 'Nog geen tekst') + '</span><span class="nitem__date">' + esc(fmtStamp(n.updated_at)) + (withProject && IX.project[n.project_id] ? ' · ' + esc(IX.project[n.project_id].name) : '') + '</span></a>';
+    '<span class="nitem__date" title="Laatst gewijzigd">' + esc(when) + (withProject && IX.project[n.project_id] ? ' · ' + esc(IX.project[n.project_id].name) : '') + '</span></a>';
 }
 function noteListHtml(sel) {
   if (S.q) {

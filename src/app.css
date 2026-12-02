@@ -194,8 +194,7 @@ body[data-view=taken] .main,body[data-view=notities] .main{padding-bottom:0}
 .nitem__title{display:flex;align-items:center;gap:6px;font-weight:600;color:var(--primary-title);min-width:0}
 .nitem__title span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nitem__title .icon{color:var(--b500)}
-.nitem__snippet{font-size:13px;line-height:18px;color:var(--secondary-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nitem__date{font-size:12px;line-height:16px;color:var(--n400)}
+.nitem__date{font-size:12px;line-height:16px;color:var(--secondary-text)}
 .npane__head--editor{border-bottom:1px solid var(--border);padding-left:24px}
 .nstatus{flex:1;min-width:0;font-size:12px;color:var(--secondary-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .btn--pinned{color:var(--b600);background:var(--b100)}
