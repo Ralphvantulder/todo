@@ -423,16 +423,16 @@ function deadlineDialog(d) {
     fieldRow('Datum', 'd-date', textInput('d-date', d.due_date || '', { type: 'date' })) +
     fieldRow('Tijd', 'd-time', textInput('d-time', fmtTime(d.due_time), { type: 'time' }) + '<span class="muted">optioneel</span>') +
     (isNew ? '' : fieldRow('Afgerond', 'd-done', '<input type="checkbox" class="cl-check" id="d-done"' + (d.done ? ' checked' : '') + '>')) +
-    '<div class="tsec"><label class="tsec__title" for="t-notes">' + icon('note') + 'Notities</label><textarea class="textarea tnotes" id="t-notes" placeholder="Typ een toelichting">' + esc(d.notes || '') + '</textarea></div>' +
+    '<div class="tsec"><div class="tsec__title">' + icon('note') + 'Notities</div><div id="t-notes-rte"></div></div>' +
     '<p class="tsec__hint" style="margin-left:0">Een losse deadline staat alleen in de kalender, niet op het to do-bord.</p>';
   function valid() { var a = !!$('#d-title').value.trim(), b = !!$('#d-date').value; $('#d-title').parentNode.classList.toggle('text-field--error', !a); $('#d-date').parentNode.classList.toggle('text-field--error', !b); if (!a) $('#d-title').focus(); else if (!b) $('#d-date').focus(); return a && b; }
   var buttons = [{ label: isNew ? 'Toevoegen' : 'Opslaan', cls: 'btn--primary', validate: valid }, { label: 'Annuleren', cancel: true }];
   if (!isNew) buttons.push({ label: 'Verwijderen', cls: 'btn--danger', value: 'delete' });
   var p = openPopup({ side: true, title: isNew ? 'Nieuwe deadline' : 'Deadline', body: body, buttons: buttons, collect: function () {
     var done = $('#d-done') ? $('#d-done').checked : false;
-    return { title: $('#d-title').value.trim(), due_date: $('#d-date').value, due_time: $('#d-time').value ? $('#d-time').value.slice(0, 5) + ':00' : null, notes: $('#t-notes').value.trim() || null, done: done, done_at: done ? (d.done_at || new Date().toISOString()) : null };
+    return { title: $('#d-title').value.trim(), due_date: $('#d-date').value, due_time: $('#d-time').value ? $('#d-time').value.slice(0, 5) + ':00' : null, notes: RTE.task && RTE.task.changed ? RTE.task.html || null : d.notes || null, done: done, done_at: done ? (d.done_at || new Date().toISOString()) : null };
   } });
-  autoGrow($('#t-notes'));
+  rteClose('task'); RTE.task = rteCreate({ mount: $('#t-notes-rte'), body: d.notes, cls: 'rte--box', placeholder: 'Typ een toelichting', modEnter: true });
   return p;
 }
 
@@ -719,7 +719,6 @@ function clInsertAfter(row) {
   row.insertAdjacentHTML('afterend', clRowHtml({ id: uid(), text: '', done: false, indent: sub ? 1 : 0 }));
   $('.cl-text', row.nextElementSibling).focus(); clCount();
 }
-function autoGrow(el) { if (!el) return; el.style.height = 'auto'; el.style.height = Math.max(el.scrollHeight + 2, 140) + 'px'; }
 function clAdd() {
   var inp = $('#cl-new'), v = inp.value.trim(); if (!v) return;
   var last = $all('#t-cl .cl-row').pop(), sub = !!S.clNewSub && !!last;
@@ -1072,7 +1071,6 @@ function bindEvents() {
     if (t.dataset.actChange === 'display-name') { try { await Store.setName(t.value.trim().slice(0, 40)); showUserName(); toast('Opgeslagen.'); } catch (err) { fail(err); } }
   });
   document.addEventListener('input', function (e) {
-    if (e.target.id === 't-notes') autoGrow(e.target);
     var t = e.target;
     if (t.id === 'note-title') { noteInput(t); return; }
     var tf = t.closest && t.closest('.text-field--error'); if (tf && t.value.trim()) tf.classList.remove('text-field--error');
