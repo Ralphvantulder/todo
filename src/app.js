@@ -65,7 +65,16 @@ var Store = {
   },
   session: async function () {
     if (DEMO) return { user: { email: 'demo@voorbeeld.nl', id: 'demo' } };
-    var r = await this.sb.auth.getSession(); return r.data.session;
+    /* zonder (goede) verbinding kan een verlopen sessie niet worden vernieuwd: dan de bewaarde gebruiker gebruiken */
+    var st = null; try { st = JSON.parse(lsGet('todo.auth') || 'null'); } catch (e) {}
+    st = st && st.user ? { user: st.user } : null;
+    if (st && this.offline()) return st;
+    var r = null;
+    try { r = await Promise.race([this.sb.auth.getSession(), new Promise(function (ok) { setTimeout(function () { ok('wacht'); }, 4000); })]); } catch (e) {}
+    if (r === 'wacht') return st;
+    if (r && r.data && r.data.session) return r.data.session;
+    if (st && r && r.error && this.retryable(r.error, r.error.status)) return st;
+    return null;
   },
   signIn: async function (email, pw) { var r = await this.sb.auth.signInWithPassword({ email: email, password: pw }); if (r.error) throw r.error; return r.data.session; },
   signUp: async function (email, pw) {
@@ -77,23 +86,129 @@ var Store = {
     var r = await this.sb.auth.updateUser({ data: { display_name: name } }); if (r.error) throw r.error; this.user = r.data.user; return this.user;
   },
   signOut: async function () { if (!DEMO) await this.sb.auth.signOut(); },
+  /* ---------- offline: laatste gegevens en een wachtrij met wijzigingen in IndexedDB ----------
+     Elke wijziging gaat eerst naar de lokale kopie (cache). Lukt opslaan in Supabase niet door het netwerk,
+     dan komt de wijziging in de wachtrij (outbox) en wordt ze later in volgorde verstuurd.
+     Conflict: laatste wijziging wint per rij (updated_at); een rij die elders later is gewijzigd blijft staan. */
+  cache: null, outbox: [], syncing: null,
+  offline: function () { return navigator.onLine === false; },
+  cacheKey: function () { return 'data:' + (this.user ? this.user.id : ''); },
+  cached: function () { return this.cache ? this.copy(this.cache) : null; },
+  loadLocal: async function () {
+    if (DEMO || this.cache) return;
+    this.cache = await Idb.get(this.cacheKey()) || null;
+    this.outbox = await Idb.ops(this.user.id);
+  },
+  saveLocal: function () {
+    if (DEMO || !this.user) return;
+    Idb.set(this.cacheKey(), this.cache);
+  },
+  copy: function (x) { return x == null ? x : JSON.parse(JSON.stringify(x)); },
+  /* lokale kopie bijwerken zoals de database dat zou doen */
+  applyLocal: function (op) {
+    var c = this.cache; if (!c) return;
+    var rows = c[op.t] || (c[op.t] = []);
+    if (op.op === 'insert') { rows = c[op.t] = rows.filter(function (x) { return x.id !== op.row.id; }); rows.push(this.copy(op.row)); }
+    else if (op.op === 'update') { var r = rows.find(function (x) { return x.id === op.id; }); if (r) Object.assign(r, this.copy(op.patch)); }
+    else if (op.op === 'remove') {
+      c[op.t] = rows.filter(function (x) { return x.id !== op.id; });
+      if (op.t === 'lists' && c.tasks) c.tasks = c.tasks.filter(function (x) { return x.list_id !== op.id; });
+      if (op.t === 'projects' && c.notes) c.notes = c.notes.filter(function (x) { return x.project_id !== op.id; });
+    }
+    this.saveLocal();
+  },
+  /* netwerkfout of verlopen sessie: later opnieuw proberen. Andere fouten (bv. een ongeldige waarde) zijn definitief. */
+  retryable: function (err, status) {
+    if (status === 0 || this.offline()) return true;
+    var m = String(err && (err.message || err) || '');
+    return /fetch|network|load failed|timeout|jwt|token/i.test(m) || status === 401 || status >= 500 || (err && err.code === 'PGRST301');
+  },
+  queue: async function (op) {
+    op.ts = op.ts || new Date().toISOString();
+    op.user = this.user.id; op.key = await Idb.addOp(op); this.outbox.push(op); Net.show();
+  },
+  /* één wijziging naar Supabase sturen; geeft {data} of {error, retry} */
+  send: async function (op) {
+    var q, r;
+    if (op.op === 'insert') q = this.sb.from(op.t).insert(op.row).select();
+    else if (op.op === 'update') { q = this.sb.from(op.t).update(op.patch).eq('id', op.id); if (op.ts) q = q.lt('updated_at', op.ts); q = q.select(); }
+    else q = this.sb.from(op.t).delete().eq('id', op.id);
+    try { r = await q; } catch (e) { return { error: e, retry: true }; }
+    if (r.error) {
+      if (op.op === 'insert' && r.error.code === '23505') return { data: null };   // stond er al (eerder verstuurd, antwoord kwam niet aan)
+      return { error: r.error, retry: this.retryable(r.error, r.status) };
+    }
+    return { data: r.data && r.data[0] || null };
+  },
+  /* wachtrij versturen; één tegelijk, ook over tabbladen heen */
+  sync: function () {
+    if (DEMO || !this.sb || !this.user) return Promise.resolve();
+    if (this.syncing) return this.syncing;
+    var self = this;
+    var run = async function () {
+      self.outbox = await Idb.ops(self.user.id);
+      var dropped = 0;
+      while (self.outbox.length && !self.offline()) {
+        var op = self.outbox[0], res = await self.send(op);
+        if (res.error && res.retry) {
+          if (/jwt|token/i.test(String(res.error.message || '')) || res.error.status === 401) { try { await self.sb.auth.refreshSession(); } catch (e) {} }
+          break;
+        }
+        if (res.error) { console.error('wijziging niet opgeslagen', op, res.error); dropped++; }
+        await Idb.delOp(op.key); self.outbox.shift();
+      }
+      Net.show();
+      if (dropped) toast(plural(dropped, 'offline wijziging', 'offline wijzigingen') + ' niet opgeslagen.', 'danger');
+      return !self.outbox.length;
+    };
+    this.syncing = (navigator.locks ? navigator.locks.request('todo-sync', run) : run()).finally(function () { self.syncing = null; });
+    return this.syncing;
+  },
   loadAll: async function () {
     if (DEMO) return JSON.parse(JSON.stringify(Demo.data));
+    await this.loadLocal();
     var self = this, out = {};
-    await Promise.all(TABLES.map(async function (t) {
-      var r = await self.sb.from(t).select('*');
-      if (r.error) throw r.error; out[t] = r.data;
-    }));
-    return out;
+    if (this.outbox.length) await this.sync();
+    if (!this.outbox.length && !this.offline()) {
+      try {
+        await Promise.all(TABLES.map(async function (t) {
+          var r = await self.sb.from(t).select('*');
+          if (r.error) { r.error.status = r.status; throw r.error; } out[t] = r.data;
+        }));
+        this.cache = out; this.saveLocal(); Net.show();
+        return this.copy(out);
+      } catch (e) { if (!this.cache || !this.retryable(e, e.status)) throw e; }
+    }
+    if (!this.cache) throw new Error('Geen verbinding en nog geen gegevens op dit apparaat.');
+    Net.show();
+    return this.copy(this.cache);
+  },
+  /* schrijven: direct als dat kan, anders via de wachtrij */
+  write: async function (op) {
+    if (!this.outbox.length && !this.offline()) {
+      var res = await this.send(Object.assign({}, op, { ts: null }));
+      if (!res.error) {
+        if (res.data) { if (op.op === 'insert') op.row = res.data; else op.patch = res.data; }
+        this.applyLocal(op); return res.data;
+      }
+      if (!res.retry) throw res.error;
+    }
+    await this.queue(op); this.applyLocal(op);
+    if (!this.offline()) this.sync();
+    return null;
   },
   insert: async function (t, row) {
     if (DEMO) { row = Object.assign({ id: uid(), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, row); Demo.data[t].push(row); return JSON.parse(JSON.stringify(row)); }
-    var r = await this.sb.from(t).insert(row).select().single(); if (r.error) throw r.error; return r.data;
+    var now = new Date().toISOString();
+    row = Object.assign({ id: uid(), created_at: now, updated_at: now }, row);
+    var d = await this.write({ op: 'insert', t: t, id: row.id, row: row });
+    return d || Object.assign({ owner_id: this.user && this.user.id }, this.copy(row));
   },
   insertMany: async function (t, rows) {
     if (!rows.length) return [];
-    if (DEMO) { var self = this; return Promise.all(rows.map(function (r) { return self.insert(t, r); })); }
-    var r = await this.sb.from(t).insert(rows).select(); if (r.error) throw r.error; return r.data;
+    var self = this, out = [];
+    for (var i = 0; i < rows.length; i++) out.push(await self.insert(t, rows[i]));
+    return out;
   },
   /* een taak die net is toegevoegd staat al op het bord terwijl hij nog wordt opgeslagen: wijzigen of verwijderen wacht daarop */
   settled: async function (id) { if (this.pending[id]) { try { await this.pending[id]; } catch (e) {} } },
@@ -101,7 +216,10 @@ var Store = {
     await this.settled(id);
     patch = Object.assign({}, patch, { updated_at: new Date().toISOString() });
     if (DEMO) { var row = Demo.data[t].find(function (x) { return x.id === id; }); Object.assign(row, patch); return JSON.parse(JSON.stringify(row)); }
-    var r = await this.sb.from(t).update(patch).eq('id', id).select().single(); if (r.error) throw r.error; return r.data;
+    var d = await this.write({ op: 'update', t: t, id: id, patch: patch });
+    if (d) return d;
+    var cur = this.cache && (this.cache[t] || []).find(function (x) { return x.id === id; });
+    return Object.assign(this.copy(cur) || { id: id }, this.copy(patch));
   },
   remove: async function (t, id) {
     await this.settled(id);
@@ -111,7 +229,68 @@ var Store = {
       if (t === 'projects') Demo.data.notes = Demo.data.notes.filter(function (x) { return x.project_id !== id; });
       return;
     }
-    var r = await this.sb.from(t).delete().eq('id', id); if (r.error) throw r.error;
+    await this.write({ op: 'remove', t: t, id: id });
+  }
+};
+
+/* ---------- kleine IndexedDB-sleutelopslag (valt terug op localStorage) ---------- */
+var Idb = {
+  db: null,
+  open: function () {
+    var self = this;
+    if (this.db) return this.db;
+    this.db = new Promise(function (ok, no) {
+      if (!window.indexedDB) return no(new Error('geen IndexedDB'));
+      var r = indexedDB.open('todo', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); r.result.createObjectStore('outbox', { autoIncrement: true }); };
+      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); };
+    });
+    this.db.catch(function () { self.db = null; });
+    return this.db;
+  },
+  get: async function (k) {
+    try { var db = await this.open(); return await new Promise(function (ok, no) { var r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); }; }); }
+    catch (e) { try { return JSON.parse(lsGet('todo.' + k) || 'null'); } catch (e2) { return null; } }
+  },
+  /* wachtrij: één record per wijziging, oplopende sleutel = volgorde */
+  tx: async function (store, mode, fn) {
+    var db = await this.open();
+    return new Promise(function (ok, no) { var tx = db.transaction(store, mode), res; res = fn(tx.objectStore(store)); tx.oncomplete = function () { ok(res && 'result' in res ? res.result : undefined); }; tx.onerror = function () { no(tx.error); }; });
+  },
+  addOp: function (op) { return this.tx('outbox', 'readwrite', function (st) { return st.add(op); }); },
+  delOp: function (key) { return this.tx('outbox', 'readwrite', function (st) { return st.delete(key); }); },
+  ops: async function (user) {
+    var db = await this.open();
+    return new Promise(function (ok, no) {
+      var out = [], r = db.transaction('outbox').objectStore('outbox').openCursor();
+      r.onsuccess = function () { var c = r.result; if (!c) return ok(out); if (c.value.user === user) { c.value.key = c.key; out.push(c.value); } c.continue(); };
+      r.onerror = function () { no(r.error); };
+    });
+  },
+  set: async function (k, v) {
+    try { var db = await this.open(); await new Promise(function (ok, no) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = ok; tx.onerror = function () { no(tx.error); }; }); }
+    catch (e) { lsSet('todo.' + k, JSON.stringify(v)); }
+  }
+};
+
+/* ---------- verbindingsstatus in de bovenbalk ---------- */
+var Net = {
+  show: function () {
+    var el = document.getElementById('net-flag'); if (!el || DEMO) return;
+    var n = Store.outbox.length, off = Store.offline();
+    el.textContent = off ? 'Offline' + (n ? ' · ' + n : '') : n ? 'Niet gesynchroniseerd · ' + n : '';
+    el.classList.toggle('hidden', !off && !n);
+  },
+  bind: function (idle) {
+    if (DEMO) return;
+    window.addEventListener('offline', function () { Net.show(); });
+    window.addEventListener('online', function () {
+      Net.show(); if (!Store.user) return;
+      Store.sync().then(function () { if (idle()) reload(true); });
+    });
+    setInterval(function () { if (Store.user && Store.outbox.length && !Store.offline()) Store.sync(); }, 30000);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn(e); });
   }
 };
 
@@ -1122,6 +1301,7 @@ async function ensureDefaults() {
    GEBEURTENISSEN
    ============================================================ */
 var dirty = false;
+var isIdle = function () { return true; };
 function closeMenus(except) {
   $all('.drpdwn--open').forEach(function (d) { if (d !== except) { d.classList.remove('drpdwn--open'); var b = $('[data-drpdwn]', d); if (b) b.setAttribute('aria-expanded', 'false'); var m = $('.drpdwn__menu', d); if (m) m.removeAttribute('style'); } });
 }
@@ -1353,6 +1533,8 @@ function bindEvents() {
     if (document.visibilityState === 'hidden') { flushNote(); return; }
     if (!dirty && Store.user && Date.now() - S.loadedAt > 60000 && !popupOpen() && !dragId) reload(true);
   });
+  isIdle = function () { return !dirty && !popupOpen() && !dragId; };
+  Net.bind(function () { return isIdle(); });
   $('#inklappen').addEventListener('click', function (e) { e.preventDefault(); document.body.classList.toggle('sidenav-collapsed'); lsSet('todo.collapsed', document.body.classList.contains('sidenav-collapsed') ? '1' : ''); });
   if (lsGet('todo.collapsed')) document.body.classList.add('sidenav-collapsed');
 }
@@ -1406,6 +1588,14 @@ async function start(session) {
   document.body.classList.remove('auth-mode');
   showUserName();
   $('#main').innerHTML = '<section class="container"><div class="actionbar"><h1 class="actionbar__title muted">Laden…</h1></div></section>';
+  /* eerst de gegevens op dit apparaat tonen, daarna verversen */
+  if (!DEMO) { try { await Store.loadLocal(); } catch (e) {} }
+  var local = Store.cached();
+  if (local) {
+    setData(local); render();
+    Store.loadAll().then(function (d) { if (isIdle()) { setData(d); render(true); } }).catch(function (e) { console.warn(e); });
+    return;
+  }
   try { setData(await Store.loadAll()); }
   catch (e) {
     console.error(e);

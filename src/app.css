@@ -415,3 +415,4 @@ body.dragging .tcard:hover{box-shadow:none}
 .rte .tiptap .selectedCell::after{content:"";position:absolute;inset:0;background:rgba(0,115,230,.12);pointer-events:none;z-index:2}
 .rte .tiptap .column-resize-handle{position:absolute;top:0;right:-2px;bottom:-2px;width:4px;background:var(--b400);pointer-events:none}
 .rte .tiptap.resize-cursor{cursor:col-resize}
+.state-label--net{background:var(--n600)}
